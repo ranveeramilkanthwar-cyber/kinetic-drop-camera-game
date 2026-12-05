@@ -1,19 +1,14 @@
-# Kinetic Drop — Real-Time Webcam Pinch-Line Game
+# Kinetic Drop — Multi-Person Webcam Physics Arcade
 
-A real-time browser webcam physics arcade game where a ball drops from the top chute after a countdown timer, and you steer it past blocking and avoiding obstacles into the **center vortex hole** using your hands on camera.
+A real-time browser webcam physics arcade game where a ball drops randomly from any side at the top after a countdown timer, and one or multiple players use their **full arms, hands, and fingers** on camera to bounce and steer the ball past obstacles into the **center vortex hole**.
 
-## How It Works
-- **1 Hand = 1 Line, 2 Hands = 2 Lines**: Show one hand for a single kinetic paddle line, or both hands for two independent lines.
-- **Pinch to Move & Tilt**: Pinch your thumb and index finger together to grab and move a line in real time; tilt your hand to angle bank shots, and open your hand to lock the line in place.
-- **Timed Top Drop**: Each round starts with a visible countdown timer in the top chute before the ball drops.
-- **Obstacles Guarding the Center Hole**: Navigate angled deflectors, an intercepting goalie shield, orbiting center arcs, spinning blades, bumpers, and laser hazards across 6 levels (including Endless Vortex).
-- **Mouse Practice Mode**: Includes a mouse/pointer paddle mode if you want to play without a webcam.
-
-## Tech Stack
-- Vanilla HTML5 Canvas, CSS3, and ES Modules (zero build step)
-- [MediaPipe Tasks Vision](https://developers.google.com/mediapipe) (`HandLandmarker`) for low-latency real-time hand tracking
-- Custom 10-substep swept 2D physics engine (`circle-vs-capsule` with linear/angular velocity transfer, cradling stability, rotating boxes, bumpers, and orbiting arcs)
-- Procedural Web Audio API sound effects
+## Features
+- **Full Arm, Hand & Finger Physics**: Tracks shoulders, elbows, wrists, palms, and all 5 fingers as fast swept kinetic lines.
+- **Multi-Person Support**: Tracks up to 4 people (`PoseLandmarker`) and up to 6 hands (`HandLandmarker`) simultaneously, each highlighted in distinct neon colors.
+- **Random Side Top Drops**: Each ball drops from a random X position across the full top rail (`100` to `1180`) with a live trajectory guide and countdown ring.
+- **Center Vortex & Blocking Obstacles**: 6 levels featuring deflectors, an intercepting goalie shield, orbiting center arcs, spinners, pinball bumpers, and laser hazards.
+- **Stars, Power-Ups & 2x Golden Balls**: Collect `+50 ★` bonus stars and `SUPER BOUNCE`, `MEGA HOLE`, and `SLOW MO` power-up orbs, plus local best-score persistence.
+- **Mouse Practice Mode**: Playable with mouse/pointer controls when a webcam isn't available.
 
 ## Running Locally
 ```bash
