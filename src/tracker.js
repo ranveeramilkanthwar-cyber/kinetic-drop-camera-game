@@ -40,7 +40,7 @@ export class MotionTracker {
     this.angleMode = "tilt"; // "tilt" | "flat"
     this.mirror = true;
     this.lineRadius = 11;
-    this.lineLength = 185;
+    this.lineLength = 215;
 
     this.video = null;
     this.stream = null;
