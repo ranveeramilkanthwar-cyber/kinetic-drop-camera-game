@@ -462,6 +462,42 @@ body {
   border: 1px solid rgba(255, 209, 102, 0.45);
 }
 
+.pill-live {
+  background: rgba(61, 245, 158, 0.14);
+  color: var(--green);
+  border: 1px solid rgba(61, 245, 158, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-levels {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.q-lvl-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.q-lvl-btn:hover {
+  background: rgba(56, 242, 255, 0.14);
+  color: var(--text-main);
+}
+
+.q-lvl-btn.active {
+  background: rgba(56, 242, 255, 0.22);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
 .hidden {
   display: none !important;
 }
