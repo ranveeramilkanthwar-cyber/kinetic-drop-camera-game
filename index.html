@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kinetic Drop — Pinch-Line Camera Arcade</title>
+  <title>Kinetic Drop — Multi-Person Camera Arcade</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -64,31 +64,31 @@
         <div id="overlayModal" class="overlay-modal">
           <div class="modal-card">
             <div class="modal-badge">WEBCAM MOTION ARCADE</div>
-            <h2 id="modalTitle">Pinch to Move Your Lines</h2>
+            <h2 id="modalTitle">Use Your Arms, Hands &amp; Fingers</h2>
             <p id="modalDesc" class="modal-desc">
-              A ball drops from the top after the countdown timer. Show <strong>1 hand</strong> for <strong>1 line</strong> or <strong>2 hands</strong> for <strong>2 lines</strong>! <strong>Pinch</strong> (thumb + index) to grab and move a line in real time, and release to lock it in place.
+              A ball drops randomly from any side at the top! Show your <strong>arms, hands, and fingers</strong> on camera—even <strong>multiple people</strong> at once—to bounce and steer the ball past obstacles into the <strong>center hole</strong>.
             </p>
 
             <div class="how-to-grid">
               <div class="how-item">
-                <span class="how-icon">🤏</span>
+                <span class="how-icon">🙌</span>
                 <div>
-                  <strong>Pinch = Move Line</strong>
-                  <small>1 hand shows 1 line, 2 hands show 2 lines</small>
+                  <strong>Full Body &amp; Multiplayer</strong>
+                  <small>Arms, hands &amp; fingers work for 1 or many people</small>
                 </div>
               </div>
               <div class="how-item">
                 <span class="how-icon">⏱️</span>
                 <div>
-                  <strong>Timed Top Drop</strong>
-                  <small>Watch the top tube countdown before each drop</small>
+                  <strong>Random Top Drops</strong>
+                  <small>Balls drop from any side after the countdown</small>
                 </div>
               </div>
               <div class="how-item">
                 <span class="how-icon">🌀</span>
                 <div>
                   <strong>Center Hole Goal</strong>
-                  <small>Navigate past shields, spinners &amp; deflectors</small>
+                  <small>Grab stars &amp; power-ups while dodging shields</small>
                 </div>
               </div>
             </div>
@@ -119,23 +119,20 @@
           </div>
           <div class="settings-body">
             <label class="setting-row">
+              <span>Tracking Mode</span>
+              <select id="selTrackingMode">
+                <option value="both" selected>Arms + Hands + Fingers</option>
+                <option value="hands">Hands &amp; Fingers Only</option>
+                <option value="arms">Arms Only</option>
+              </select>
+            </label>
+            <label class="setting-row">
               <span>Tracking Speed</span>
               <select id="selResponsiveness">
                 <option value="realtime" selected>Ultra Fast (Real-time)</option>
                 <option value="balanced">Balanced</option>
                 <option value="smooth">Smooth</option>
               </select>
-            </label>
-            <label class="setting-row">
-              <span>Line Angle</span>
-              <select id="selAngleMode">
-                <option value="tilt" selected>Tilt with Hand</option>
-                <option value="flat">Always Flat</option>
-              </select>
-            </label>
-            <label class="setting-row">
-              <span>Line Length</span>
-              <input id="rngLineLength" type="range" min="140" max="300" value="215" />
             </label>
             <label class="setting-row">
               <span>Drop Timer Delay</span>
