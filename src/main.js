@@ -6,6 +6,7 @@ import { SoundFX } from "./audio.js";
 
 const STAGE_W = 1280;
 const STAGE_H = 720;
+const BEST_SCORE_KEY = "kineticDrop_bestScore";
 
 class KineticDropGame {
   constructor() {
@@ -23,6 +24,8 @@ class KineticDropGame {
       dropTimerText: document.getElementById("dropTimerText"),
       scoreText: document.getElementById("scoreText"),
       streakText: document.getElementById("streakText"),
+      bestScoreText: document.getElementById("bestScoreText"),
+      powerBadge: document.getElementById("powerBadge"),
       gestureBadge: document.getElementById("gestureBadge"),
       levelTitleText: document.getElementById("levelTitleText"),
       levelHintText: document.getElementById("levelHintText"),
@@ -51,13 +54,17 @@ class KineticDropGame {
     };
 
     // Game State
-    this.status = "menu"; // "menu" | "playing" | "paused" | "level_complete"
+    this.status = "menu"; // "menu" | "playing" | "paused"
     this.levelIndex = 0;
     this.levelState = null;
     this.ball = null;
     this.goals = 0;
     this.score = 0;
+    this.bestScore = parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10) || 0;
     this.streak = 1;
+    this.dropCount = 0;
+    this.baseLineLength = 215;
+    this.activePower = null; // { kind, remaining }
     this.elapsed = 0;
     this.lastTime = performance.now();
     this.toastTimer = 0;
@@ -69,6 +76,7 @@ class KineticDropGame {
       delay: 2.5,
       countdown: 2.5,
       nextX: STAGE_W * 0.5,
+      nextGolden: false,
     };
 
     this.tracker.bindPointerEvents(this.canvas, STAGE_W, STAGE_H);
@@ -123,7 +131,8 @@ class KineticDropGame {
       this.tracker.angleMode = e.target.value;
     });
     this.el.rngLineLength.addEventListener("input", (e) => {
-      this.tracker.lineLength = parseInt(e.target.value, 10);
+      this.baseLineLength = parseInt(e.target.value, 10);
+      this._syncEffectiveLineLength();
     });
     this.el.selDropDelay.addEventListener("change", (e) => {
       this.dropState.delay = parseFloat(e.target.value);
@@ -140,6 +149,13 @@ class KineticDropGame {
     this.el.chkShowVideo.addEventListener("change", (e) => {
       this.renderer.showVideo = e.target.checked;
     });
+  }
+
+  _syncEffectiveLineLength() {
+    this.tracker.lineLength =
+      this.activePower?.kind === "WIDE_LINE"
+        ? this.baseLineLength + 75
+        : this.baseLineLength;
   }
 
   _renderLevelChips() {
@@ -173,20 +189,28 @@ class KineticDropGame {
   _scheduleNextDrop() {
     const lvl = LEVELS[this.levelIndex];
     const jitter = (Math.random() * 2 - 1) * lvl.dropOffsetRange;
+    this.dropCount += 1;
     this.dropState.waiting = true;
     this.dropState.countdown = this.dropState.delay;
     this.dropState.nextX = STAGE_W * 0.5 + jitter;
+    this.dropState.nextGolden = this.dropCount % 3 === 0 || this.streak >= 3;
     this.lastTickSecond = -1;
   }
 
   _spawnBall() {
     const x = this.dropState.nextX;
     const y = this.levelState.spawner.y + 18;
-    const vx = (Math.random() - 0.5) * 45;
-    this.ball = this.physics.createBall(x, y, vx, 30);
+    const vx = (Math.random() - 0.5) * 35;
+    this.ball = this.physics.createBall(x, y, vx, 30, this.dropState.nextGolden);
     this.dropState.waiting = false;
     this.sfx.playDrop();
-    this.renderer.spawnParticles(x, y, "#ffd166", 12, 180);
+    this.renderer.spawnParticles(
+      x,
+      y,
+      this.dropState.nextGolden ? "#ffe066" : "#38f2ff",
+      14,
+      190
+    );
   }
 
   async startCameraGame() {
@@ -249,6 +273,29 @@ class KineticDropGame {
     this.toastTimer = duration;
   }
 
+  _addScore(points) {
+    this.score += points;
+    if (this.score > this.bestScore) {
+      this.bestScore = this.score;
+      localStorage.setItem(BEST_SCORE_KEY, String(this.bestScore));
+    }
+  }
+
+  _activatePower(kind, x, y) {
+    this.activePower = { kind, remaining: 9.0 };
+    this._syncEffectiveLineLength();
+    const labelMap = {
+      WIDE_LINE: { text: "WIDE LINE!", color: "#38f2ff" },
+      MEGA_VORTEX: { text: "MEGA HOLE!", color: "#3df59e" },
+      SLOW_TIME: { text: "SLOW MOTION!", color: "#c77dff" },
+    };
+    const info = labelMap[kind] || { text: "POWER UP!", color: "#ffd166" };
+    this.renderer.spawnPopup(x, y - 12, info.text, info.color);
+    this.renderer.spawnRing(x, y, info.color, 85);
+    this.renderer.spawnParticles(x, y, info.color, 20, 260);
+    this.showToast(`${info.text} (9s)`, 1.6);
+  }
+
   _updateHUD() {
     const lvl = LEVELS[this.levelIndex];
     const reqLabel = Number.isFinite(lvl.goalsRequired) ? lvl.goalsRequired : "∞";
@@ -258,7 +305,22 @@ class KineticDropGame {
       : "LIVE";
     this.el.scoreText.textContent = String(this.score);
     this.el.streakText.textContent = `x${this.streak}`;
+    this.el.bestScoreText.textContent = String(this.bestScore);
     this.el.gestureBadge.textContent = this.tracker.primaryGestureLabel;
+
+    if (this.activePower) {
+      const names = {
+        WIDE_LINE: "⚡ WIDE LINE",
+        MEGA_VORTEX: "🌀 MEGA HOLE",
+        SLOW_TIME: "⏱ SLOW MO",
+      };
+      this.el.powerBadge.textContent = `${names[this.activePower.kind]} ${Math.ceil(
+        this.activePower.remaining
+      )}s`;
+      this.el.powerBadge.classList.remove("hidden");
+    } else {
+      this.el.powerBadge.classList.add("hidden");
+    }
   }
 
   _loop(now) {
@@ -275,11 +337,21 @@ class KineticDropGame {
     if (this.status === "playing") {
       this.elapsed += dt;
 
-      // 1. Update camera hand/arm lines or mouse paddle
+      if (this.activePower) {
+        this.activePower.remaining -= dt;
+        if (this.activePower.remaining <= 0) {
+          this.activePower = null;
+          this._syncEffectiveLineLength();
+        }
+      }
+
+      const timeScale = this.activePower?.kind === "SLOW_TIME" ? 0.42 : 1.0;
+
+      // 1. Update 1-or-2 pinch-controlled lines
       this.tracker.update(dt, STAGE_W, STAGE_H);
 
-      // 2. Update moving/orbiting/avoiding obstacles
-      updateLevelObstacles(this.levelState, this.elapsed, dt, this.ball);
+      // 2. Update obstacles & floating stars/power-ups
+      updateLevelObstacles(this.levelState, this.elapsed, dt, this.ball, timeScale);
 
       // 3. Handle drop countdown timer
       if (this.dropState.waiting) {
@@ -299,21 +371,41 @@ class KineticDropGame {
           dt,
           this.tracker.segments,
           this.tracker.gestures,
-          this.levelState
+          this.levelState,
+          { megaVortex: this.activePower?.kind === "MEGA_VORTEX" }
         );
 
         // Bounce FX
         if (events.playerHits.length > 0 && now - this.lastBounceSoundAt > 55) {
           const hit = events.playerHits[0];
           this.sfx.playHandBounce(hit.impact);
-          this.renderer.spawnParticles(hit.x, hit.y, "#38f2ff", 8, 210);
+          this.renderer.spawnParticles(hit.x, hit.y, "#38f2ff", 10, 220);
+          if (hit.impact > 360) {
+            this.renderer.spawnRing(hit.x, hit.y, "#38f2ff", 48);
+          }
           this.lastBounceSoundAt = now;
         }
         if (events.obstacleHits.length > 0 && now - this.lastBounceSoundAt > 55) {
           const hit = events.obstacleHits[0];
           this.sfx.playObstacleHit(hit.impact);
-          this.renderer.spawnParticles(hit.x, hit.y, "#ffb703", 6, 170);
+          this.renderer.spawnParticles(hit.x, hit.y, "#ffb703", 8, 180);
+          this.renderer.triggerShake(4);
           this.lastBounceSoundAt = now;
+        }
+
+        // Collectible stars & power-ups
+        for (const item of events.collectedPickups) {
+          if (item.type === "star") {
+            this.sfx.playPickup(false);
+            this._addScore(50);
+            this.renderer.spawnPopup(item.x, item.y - 10, "+50 ★", "#ffd166");
+            this.renderer.spawnParticles(item.x, item.y, "#ffd166", 14, 210);
+            this.renderer.spawnRing(item.x, item.y, "#ffd166", 55);
+          } else {
+            this.sfx.playPickup(true);
+            this._addScore(75);
+            this._activatePower(item.powerKind, item.x, item.y);
+          }
         }
 
         // Goal / Hazard / Fall Out handling
@@ -321,13 +413,16 @@ class KineticDropGame {
           this._handleGoal();
         } else if (events.hazardHit) {
           this.sfx.playHazard();
-          this.renderer.spawnParticles(this.ball.x, this.ball.y, "#ff495c", 24, 340);
+          this.renderer.triggerShake(10);
+          this.renderer.spawnRing(this.ball.x, this.ball.y, "#ff495c", 90);
+          this.renderer.spawnParticles(this.ball.x, this.ball.y, "#ff495c", 28, 360);
+          this.renderer.spawnPopup(this.ball.x, this.ball.y, "ZAP!", "#ff495c");
           this.streak = 1;
-          this.showToast("Hazard Hit! Next Ball Dropping…", 1.5);
+          this.showToast("Hazard Hit! Next Ball Dropping…", 1.4);
           this._scheduleNextDrop();
         } else if (events.fellOut) {
           this.streak = 1;
-          this.showToast("Missed! Catch the next drop!", 1.3);
+          this.showToast("Missed! Catch the next drop!", 1.2);
           this._scheduleNextDrop();
         }
       }
@@ -342,6 +437,7 @@ class KineticDropGame {
       levelState: this.levelState,
       dropState: this.dropState,
       elapsed: this.elapsed,
+      activePower: this.activePower,
     });
 
     requestAnimationFrame((t) => this._loop(t));
@@ -349,24 +445,25 @@ class KineticDropGame {
 
   _handleGoal() {
     this.sfx.playGoal();
-    this.renderer.spawnParticles(
-      this.levelState.hole.x,
-      this.levelState.hole.y,
-      "#3df59e",
-      36,
-      400
-    );
-    this.renderer.spawnParticles(
-      this.levelState.hole.x,
-      this.levelState.hole.y,
-      "#38f2ff",
-      22,
-      280
-    );
+    this.renderer.triggerShake(7);
+    const hx = this.levelState.hole.x;
+    const hy = this.levelState.hole.y;
+    this.renderer.spawnRing(hx, hy, "#3df59e", 130);
+    this.renderer.spawnParticles(hx, hy, "#3df59e", 38, 420);
+    this.renderer.spawnParticles(hx, hy, "#ffd166", 24, 300);
 
+    const mult = this.ball?.golden ? 2 : 1;
+    const pts = 100 * this.streak * mult;
+    this._addScore(pts);
     this.goals += 1;
-    this.score += 100 * this.streak;
     this.streak += 1;
+
+    this.renderer.spawnPopup(
+      hx,
+      hy - 30,
+      `${mult === 2 ? "2X GOLDEN GOAL " : "GOAL "}+${pts}!`,
+      mult === 2 ? "#ffe066" : "#3df59e"
+    );
 
     const lvl = LEVELS[this.levelIndex];
     if (this.goals >= lvl.goalsRequired) {
@@ -378,7 +475,7 @@ class KineticDropGame {
         this._scheduleNextDrop();
       }
     } else {
-      this.showToast(`GOAL! +${100 * (this.streak - 1)} pts`, 1.4);
+      this.showToast(`GOAL! +${pts} pts`, 1.4);
       this._scheduleNextDrop();
     }
   }
