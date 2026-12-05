@@ -44,9 +44,8 @@ class KineticDropGame {
       settingsPanel: document.getElementById("settingsPanel"),
       btnMute: document.getElementById("btnMute"),
       btnPause: document.getElementById("btnPause"),
+      selTrackingMode: document.getElementById("selTrackingMode"),
       selResponsiveness: document.getElementById("selResponsiveness"),
-      selAngleMode: document.getElementById("selAngleMode"),
-      rngLineLength: document.getElementById("rngLineLength"),
       selDropDelay: document.getElementById("selDropDelay"),
       rngLineWidth: document.getElementById("rngLineWidth"),
       chkMirror: document.getElementById("chkMirror"),
@@ -63,7 +62,6 @@ class KineticDropGame {
     this.bestScore = parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10) || 0;
     this.streak = 1;
     this.dropCount = 0;
-    this.baseLineLength = 215;
     this.activePower = null; // { kind, remaining }
     this.elapsed = 0;
     this.lastTime = performance.now();
@@ -124,15 +122,11 @@ class KineticDropGame {
       }
     });
 
+    this.el.selTrackingMode.addEventListener("change", (e) => {
+      this.tracker.trackingMode = e.target.value;
+    });
     this.el.selResponsiveness.addEventListener("change", (e) => {
       this.tracker.responsiveness = e.target.value;
-    });
-    this.el.selAngleMode.addEventListener("change", (e) => {
-      this.tracker.angleMode = e.target.value;
-    });
-    this.el.rngLineLength.addEventListener("input", (e) => {
-      this.baseLineLength = parseInt(e.target.value, 10);
-      this._syncEffectiveLineLength();
     });
     this.el.selDropDelay.addEventListener("change", (e) => {
       this.dropState.delay = parseFloat(e.target.value);
@@ -151,11 +145,8 @@ class KineticDropGame {
     });
   }
 
-  _syncEffectiveLineLength() {
-    this.tracker.lineLength =
-      this.activePower?.kind === "WIDE_LINE"
-        ? this.baseLineLength + 75
-        : this.baseLineLength;
+  _syncSuperBounce() {
+    this.tracker.superBounce = this.activePower?.kind === "SUPER_BOUNCE";
   }
 
   _renderLevelChips() {
@@ -235,7 +226,7 @@ class KineticDropGame {
       this.status = "playing";
       this.el.btnPause.textContent = "⏸";
       this._scheduleNextDrop();
-      this.showToast(`Level ${LEVELS[this.levelIndex].id} — Show 1 or 2 Hands & Pinch to Move!`);
+      this.showToast(`Level ${LEVELS[this.levelIndex].id} — Show Arms, Hands & Fingers!`);
     } catch (err) {
       this.el.loadingText.textContent = `Camera error: ${err.message}. You can play with Mouse Practice!`;
       setTimeout(() => this.el.loadingStatus.classList.add("hidden"), 3500);
@@ -283,9 +274,9 @@ class KineticDropGame {
 
   _activatePower(kind, x, y) {
     this.activePower = { kind, remaining: 9.0 };
-    this._syncEffectiveLineLength();
+    this._syncSuperBounce();
     const labelMap = {
-      WIDE_LINE: { text: "WIDE LINE!", color: "#38f2ff" },
+      SUPER_BOUNCE: { text: "SUPER BOUNCE!", color: "#38f2ff" },
       MEGA_VORTEX: { text: "MEGA HOLE!", color: "#3df59e" },
       SLOW_TIME: { text: "SLOW MOTION!", color: "#c77dff" },
     };
@@ -310,7 +301,7 @@ class KineticDropGame {
 
     if (this.activePower) {
       const names = {
-        WIDE_LINE: "⚡ WIDE LINE",
+        SUPER_BOUNCE: "⚡ SUPER BOUNCE",
         MEGA_VORTEX: "🌀 MEGA HOLE",
         SLOW_TIME: "⏱ SLOW MO",
       };
@@ -341,7 +332,7 @@ class KineticDropGame {
         this.activePower.remaining -= dt;
         if (this.activePower.remaining <= 0) {
           this.activePower = null;
-          this._syncEffectiveLineLength();
+          this._syncSuperBounce();
         }
       }
 
