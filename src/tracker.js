@@ -1,7 +1,6 @@
-// High-speed real-time pinch-controlled paddle line tracker.
-// Shows 1 kinetic line when 1 hand is visible, and 2 lines when 2 hands are visible.
-// Pinching (thumb tip + index tip) grabs and moves that hand's line in real time;
-// releasing the pinch parks the line at its current position until pinched again.
+// Multi-person real-time full Arm + Hand + Finger camera tracker
+// using MediaPipe PoseLandmarker (up to 4 people) + HandLandmarker (up to 6 hands),
+// plus Mouse/Touch fallback paddle for practice & testing.
 
 const TASKS_VISION_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
@@ -9,50 +8,61 @@ const WASM_BASE_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
 const HAND_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task";
+const POSE_MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
 
-function createPaddleSlot(id) {
-  return {
-    id,
-    active: false,
-    initialized: false,
-    lastSeen: 0,
-    x: 640,
-    y: 500,
-    angle: 0,
-    prevX: 640,
-    prevY: 500,
-    prevAngle: 0,
-    vx: 0,
-    vy: 0,
-    omega: 0,
-    pinching: false,
-    pinchX: 640,
-    pinchY: 500,
-    thumb: { x: 640, y: 500 },
-    index: { x: 640, y: 500 },
-  };
-}
+const ARM_CHAINS = [
+  [11, 13, 15], // Left shoulder -> elbow -> wrist
+  [12, 14, 16], // Right shoulder -> elbow -> wrist
+  [15, 19],     // Left wrist -> index knuckle
+  [15, 17],     // Left wrist -> pinky knuckle
+  [16, 20],     // Right wrist -> index knuckle
+  [16, 18],     // Right wrist -> pinky knuckle
+];
+
+const HAND_FINGER_CHAINS = [
+  [0, 1, 2, 3, 4],     // Thumb
+  [0, 5, 6, 7, 8],     // Index
+  [0, 9, 10, 11, 12],  // Middle
+  [0, 13, 14, 15, 16], // Ring
+  [0, 17, 18, 19, 20], // Pinky
+  [5, 9, 13, 17],      // Palm knuckles bridge
+  [1, 5],              // Thumb-index web
+];
+
+const PLAYER_COLORS = [
+  "#38f2ff", // Cyan
+  "#3df59e", // Emerald
+  "#ff4fd8", // Magenta
+  "#ffd166", // Gold
+  "#a78bfa", // Violet
+  "#ff9f1c", // Amber
+];
 
 export class MotionTracker {
   constructor() {
     this.mode = "camera"; // "camera" | "mouse"
+    this.trackingMode = "both"; // "both" | "hands" | "arms"
     this.responsiveness = "realtime"; // "realtime" | "balanced" | "smooth"
-    this.angleMode = "tilt"; // "tilt" | "flat"
     this.mirror = true;
     this.lineRadius = 11;
-    this.lineLength = 215;
+    this.superBounce = false;
 
     this.video = null;
     this.stream = null;
     this.handLandmarker = null;
+    this.poseLandmarker = null;
     this.ready = false;
     this.lastVideoTime = -1;
 
-    this.paddles = [createPaddleSlot(0), createPaddleSlot(1)];
+    // Persistent smoothed landmarks & swept segment history
+    this.smoothedPoints = new Map();
+    this.poseSlotCentroids = new Map();
+    this.handSlotCentroids = new Map();
     this.segments = [];
-    this.handIndicators = []; // { thumb, index, pinchX, pinchY, pinching, paddleX, paddleY }
+    this.joints = [];
     this.gestures = [];
-    this.primaryGestureLabel = "Show 1 or 2 Hands";
+    this.primaryGestureLabel = "Show Arms & Hands";
 
     // Mouse / Touch practice state
     this.pointer = {
@@ -64,7 +74,6 @@ export class MotionTracker {
       vy: 0,
       angle: 0,
       downLeft: false,
-      downRight: false,
       active: false,
     };
   }
@@ -94,39 +103,57 @@ export class MotionTracker {
     });
     await this.video.play();
 
-    if (!this.handLandmarker) {
-      onStatus?.("Loading fast pinch-line tracking model…");
+    if (!this.handLandmarker || !this.poseLandmarker) {
+      onStatus?.("Loading multi-person arm, hand & finger models…");
       const visionModule = await import(TASKS_VISION_URL);
-      const { FilesetResolver, HandLandmarker } = visionModule;
+      const { FilesetResolver, HandLandmarker, PoseLandmarker } = visionModule;
       const vision = await FilesetResolver.forVisionTasks(WASM_BASE_URL);
 
       const createHand = async (delegate) =>
         HandLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
           runningMode: "VIDEO",
-          numHands: 2,
+          numHands: 6,
           minHandDetectionConfidence: 0.35,
           minHandPresenceConfidence: 0.35,
           minTrackingConfidence: 0.3,
         });
 
+      const createPose = async (delegate) =>
+        PoseLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate },
+          runningMode: "VIDEO",
+          numPoses: 4,
+          minPoseDetectionConfidence: 0.4,
+          minPosePresenceConfidence: 0.4,
+          minTrackingConfidence: 0.35,
+        });
+
       try {
-        this.handLandmarker = await createHand("GPU");
+        [this.handLandmarker, this.poseLandmarker] = await Promise.all([
+          createHand("GPU"),
+          createPose("GPU"),
+        ]);
       } catch {
-        this.handLandmarker = await createHand("CPU");
+        [this.handLandmarker, this.poseLandmarker] = await Promise.all([
+          createHand("CPU"),
+          createPose("CPU"),
+        ]);
       }
     }
 
     this.ready = true;
     this.mode = "camera";
     this.lastVideoTime = -1;
-    this._resetSlots();
+    this._clearTrackingState();
   }
 
-  _resetSlots() {
-    this.paddles = [createPaddleSlot(0), createPaddleSlot(1)];
+  _clearTrackingState() {
+    this.smoothedPoints.clear();
+    this.poseSlotCentroids.clear();
+    this.handSlotCentroids.clear();
     this.segments = [];
-    this.handIndicators = [];
+    this.joints = [];
     this.gestures = [];
   }
 
@@ -145,9 +172,9 @@ export class MotionTracker {
 
   setMode(mode) {
     this.mode = mode;
-    this._resetSlots();
+    this._clearTrackingState();
     this.primaryGestureLabel =
-      mode === "mouse" ? "Click & Drag Line" : "Show 1 or 2 Hands";
+      mode === "mouse" ? "Mouse Paddle Active" : "Show Arms & Hands";
   }
 
   bindPointerEvents(canvas, stageWidth, stageHeight) {
@@ -171,17 +198,11 @@ export class MotionTracker {
       this.pointer.x = p.x;
       this.pointer.y = p.y;
       this.pointer.active = true;
-      if (e.button === 2) this.pointer.downRight = true;
-      else this.pointer.downLeft = true;
+      if (e.button === 0) this.pointer.downLeft = true;
     });
 
     window.addEventListener("pointerup", (e) => {
-      if (e.button === 2) this.pointer.downRight = false;
-      else this.pointer.downLeft = false;
-    });
-
-    canvas.addEventListener("contextmenu", (e) => {
-      if (this.mode === "mouse") e.preventDefault();
+      if (e.button === 0) this.pointer.downLeft = false;
     });
 
     canvas.addEventListener(
@@ -190,8 +211,8 @@ export class MotionTracker {
         if (this.mode !== "mouse") return;
         e.preventDefault();
         this.pointer.angle = Math.max(
-          -1.05,
-          Math.min(1.05, this.pointer.angle + e.deltaY * 0.0012)
+          -0.95,
+          Math.min(0.95, this.pointer.angle + e.deltaY * 0.0012)
         );
       },
       { passive: false }
@@ -215,274 +236,111 @@ export class MotionTracker {
     };
   }
 
-  _extractHandData(landmarks, drawRect) {
-    const mapPoint = (lm) => {
-      const nx = this.mirror ? 1 - lm.x : lm.x;
-      return {
-        x: drawRect.x + nx * drawRect.w,
-        y: drawRect.y + lm.y * drawRect.h,
+  // Matches newly detected entities (poses or hands) to persistent slot IDs
+  // so multiple people don't swap colors or landmark history across frames.
+  _matchToSlots(centroids, slotMap, maxSlots, now) {
+    for (const [id, entry] of slotMap.entries()) {
+      if (now - entry.lastSeen > 500) slotMap.delete(id);
+    }
+
+    const usedSlots = new Set();
+    const assigned = new Array(centroids.length).fill(-1);
+
+    // Greedy nearest matching to active slots
+    const pairs = [];
+    for (let i = 0; i < centroids.length; i++) {
+      for (const [slotId, entry] of slotMap.entries()) {
+        const d = Math.hypot(centroids[i].x - entry.x, centroids[i].y - entry.y);
+        if (d < 240) pairs.push({ i, slotId, d });
+      }
+    }
+    pairs.sort((a, b) => a.d - b.d);
+
+    for (const p of pairs) {
+      if (assigned[p.i] !== -1 || usedSlots.has(p.slotId)) continue;
+      assigned[p.i] = p.slotId;
+      usedSlots.add(p.slotId);
+    }
+
+    // Assign fresh slot IDs to unmatched detections
+    for (let i = 0; i < centroids.length; i++) {
+      if (assigned[i] !== -1) continue;
+      for (let s = 0; s < maxSlots; s++) {
+        if (!usedSlots.has(s)) {
+          assigned[i] = s;
+          usedSlots.add(s);
+          break;
+        }
+      }
+      if (assigned[i] === -1) assigned[i] = i % maxSlots;
+    }
+
+    for (let i = 0; i < centroids.length; i++) {
+      slotMap.set(assigned[i], {
+        x: centroids[i].x,
+        y: centroids[i].y,
+        lastSeen: now,
+      });
+    }
+
+    return assigned;
+  }
+
+  _trackLandmark(key, rawX, rawY, now) {
+    const prev = this.smoothedPoints.get(key);
+    if (!prev || now - prev.lastSeen > 220) {
+      const entry = {
+        x: rawX,
+        y: rawY,
+        prevX: rawX,
+        prevY: rawY,
+        vx: 0,
+        vy: 0,
+        lastSeen: now,
       };
-    };
-
-    const wrist = mapPoint(landmarks[0]);
-    const thumb = mapPoint(landmarks[4]);
-    const indexMcp = mapPoint(landmarks[5]);
-    const index = mapPoint(landmarks[8]);
-    const middleMcp = mapPoint(landmarks[9]);
-    const pinkyMcp = mapPoint(landmarks[17]);
-
-    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    const palmSize = Math.max(
-      24,
-      dist(wrist, middleMcp),
-      dist(indexMcp, pinkyMcp)
-    );
-    const pinchDist = dist(thumb, index);
-
-    // Knuckle bar vector (index MCP -> pinky MCP) normalized to [-PI/2, PI/2]
-    let kdx = pinkyMcp.x - indexMcp.x;
-    let kdy = pinkyMcp.y - indexMcp.y;
-    if (kdx < 0) {
-      kdx = -kdx;
-      kdy = -kdy;
-    }
-    let tiltAngle = Math.atan2(kdy, Math.max(1e-3, kdx));
-    tiltAngle = Math.max(-1.05, Math.min(1.05, tiltAngle));
-
-    return {
-      thumb,
-      index,
-      pinchX: (thumb.x + index.x) * 0.5,
-      pinchY: (thumb.y + index.y) * 0.5,
-      pinchRatio: pinchDist / palmSize,
-      tiltAngle,
-    };
-  }
-
-  _assignHandsToSlots(handInfos) {
-    if (handInfos.length === 0) return [];
-
-    if (handInfos.length === 1) {
-      const h = handInfos[0];
-      const s0 = this.paddles[0];
-      const s1 = this.paddles[1];
-
-      if (s0.active && !s1.active) return [{ slot: s0, hand: h }];
-      if (s1.active && !s0.active) return [{ slot: s1, hand: h }];
-      if (s0.active && s1.active) {
-        const d0 = Math.hypot(h.pinchX - s0.pinchX, h.pinchY - s0.pinchY);
-        const d1 = Math.hypot(h.pinchX - s1.pinchX, h.pinchY - s1.pinchY);
-        return [{ slot: d0 <= d1 ? s0 : s1, hand: h }];
-      }
-      return [{ slot: s0, hand: h }];
+      this.smoothedPoints.set(key, entry);
+      return entry;
     }
 
-    // 2 hands: minimize total movement distance between slots and detected hands
-    const [h0, h1] = handInfos;
-    const s0 = this.paddles[0];
-    const s1 = this.paddles[1];
+    const dx = rawX - prev.x;
+    const dy = rawY - prev.y;
+    const dist = Math.hypot(dx, dy);
 
-    if (!s0.active && !s1.active) {
-      // Initial order: left hand -> slot 0, right hand -> slot 1
-      return h0.pinchX <= h1.pinchX
-        ? [
-            { slot: s0, hand: h0 },
-            { slot: s1, hand: h1 },
-          ]
-        : [
-            { slot: s0, hand: h1 },
-            { slot: s1, hand: h0 },
-          ];
-    }
-
-    const costA =
-      Math.hypot(h0.pinchX - s0.pinchX, h0.pinchY - s0.pinchY) +
-      Math.hypot(h1.pinchX - s1.pinchX, h1.pinchY - s1.pinchY);
-    const costB =
-      Math.hypot(h0.pinchX - s1.pinchX, h0.pinchY - s1.pinchY) +
-      Math.hypot(h1.pinchX - s0.pinchX, h1.pinchY - s0.pinchY);
-
-    return costA <= costB
-      ? [
-          { slot: s0, hand: h0 },
-          { slot: s1, hand: h1 },
-        ]
-      : [
-          { slot: s0, hand: h1 },
-          { slot: s1, hand: h0 },
-        ];
-  }
-
-  _updateSlotFromHand(slot, hand, now) {
-    const firstActivation = !slot.active || !slot.initialized;
-
-    // Hysteresis pinch detection: easy to enter, steady while moving fast
-    const wasPinching = slot.pinching;
-    const isPinching = wasPinching
-      ? hand.pinchRatio < 0.62
-      : hand.pinchRatio < 0.45;
-
-    const frameDt = slot.lastSeen
-      ? Math.max(1 / 120, Math.min(0.1, (now - slot.lastSeen) / 1000))
-      : 1 / 60;
-
-    slot.active = true;
-    slot.initialized = true;
-    slot.lastSeen = now;
-    slot.thumb = hand.thumb;
-    slot.index = hand.index;
-    slot.pinchX = hand.pinchX;
-    slot.pinchY = hand.pinchY;
-    slot.pinching = isPinching;
-
-    if (firstActivation) {
-      // Spawn the line right at the hand when first shown
-      slot.x = hand.pinchX;
-      slot.y = hand.pinchY;
-      slot.angle = this.angleMode === "flat" ? 0 : hand.tiltAngle;
-      slot.prevX = slot.x;
-      slot.prevY = slot.y;
-      slot.prevAngle = slot.angle;
-      slot.vx = 0;
-      slot.vy = 0;
-      slot.omega = 0;
-      return;
-    }
-
-    if (isPinching) {
-      const dx = hand.pinchX - slot.x;
-      const dy = hand.pinchY - slot.y;
-      const dist = Math.hypot(dx, dy);
-
-      let alpha = 1.0;
-      if (this.responsiveness === "realtime") {
-        alpha = dist < 2.2 ? 0.68 : 1.0;
-      } else if (this.responsiveness === "balanced") {
-        alpha = Math.min(0.96, Math.max(0.55, dist / 12));
-      } else {
-        alpha = Math.min(0.86, Math.max(0.35, dist / 22));
-      }
-
-      // On fresh pinch grab, snap cleanly without creating a huge velocity spike
-      const nx = !wasPinching ? hand.pinchX : slot.x + dx * alpha;
-      const ny = !wasPinching ? hand.pinchY : slot.y + dy * alpha;
-
-      const targetAngle = this.angleMode === "flat" ? 0 : hand.tiltAngle;
-      const dAngle = targetAngle - slot.angle;
-      const nextAngle = !wasPinching
-        ? targetAngle
-        : slot.angle + dAngle * (this.responsiveness === "realtime" ? 0.85 : 0.55);
-
-      if (!wasPinching) {
-        slot.prevX = nx;
-        slot.prevY = ny;
-        slot.prevAngle = nextAngle;
-        slot.vx = 0;
-        slot.vy = 0;
-        slot.omega = 0;
-      } else {
-        slot.prevX = slot.x;
-        slot.prevY = slot.y;
-        slot.prevAngle = slot.angle;
-        const instVx = (nx - slot.x) / frameDt;
-        const instVy = (ny - slot.y) / frameDt;
-        const maxVel = 2400;
-        slot.vx = Math.max(-maxVel, Math.min(maxVel, slot.vx * 0.2 + instVx * 0.8));
-        slot.vy = Math.max(-maxVel, Math.min(maxVel, slot.vy * 0.2 + instVy * 0.8));
-        slot.omega = Math.max(-8, Math.min(8, (nextAngle - slot.angle) / frameDt));
-      }
-
-      slot.x = nx;
-      slot.y = ny;
-      slot.angle = nextAngle;
+    let alpha = 1.0;
+    if (this.responsiveness === "realtime") {
+      alpha = dist < 2.2 ? 0.68 : 1.0;
+    } else if (this.responsiveness === "balanced") {
+      alpha = Math.min(0.96, Math.max(0.55, dist / 12));
     } else {
-      // Unpinched: line stays parked/locked in place until pinched again
-      slot.prevX = slot.x;
-      slot.prevY = slot.y;
-      slot.prevAngle = slot.angle;
-      slot.vx = 0;
-      slot.vy = 0;
-      slot.omega = 0;
+      alpha = Math.min(0.86, Math.max(0.35, dist / 22));
     }
+
+    const nx = prev.x + dx * alpha;
+    const ny = prev.y + dy * alpha;
+    const frameDt = Math.max(1 / 120, Math.min(0.1, (now - prev.lastSeen) / 1000));
+
+    // Avoid sweeping across huge teleport jumps if tracking re-acquired
+    const jumpDist = Math.hypot(nx - prev.x, ny - prev.y);
+    prev.prevX = jumpDist > 150 ? nx : prev.x;
+    prev.prevY = jumpDist > 150 ? ny : prev.y;
+
+    const instVx = (nx - prev.x) / frameDt;
+    const instVy = (ny - prev.y) / frameDt;
+    const maxVel = 2400;
+    prev.vx = Math.max(-maxVel, Math.min(maxVel, prev.vx * 0.22 + instVx * 0.78));
+    prev.vy = Math.max(-maxVel, Math.min(maxVel, prev.vy * 0.22 + instVy * 0.78));
+    prev.x = nx;
+    prev.y = ny;
+    prev.lastSeen = now;
+    return prev;
   }
 
-  _rebuildSegmentsFromSlots(now) {
-    const newSegments = [];
-    const newIndicators = [];
-    const halfLen = this.lineLength * 0.5;
-    let activeCount = 0;
-    let movingCount = 0;
-
-    for (const slot of this.paddles) {
-      // Brief 260ms grace window prevents 1-frame flicker from hiding the line
-      if (!slot.active || now - slot.lastSeen > 260) {
-        slot.active = false;
-        slot.pinching = false;
-        continue;
-      }
-
-      activeCount += 1;
-      if (slot.pinching) movingCount += 1;
-
-      const dx = Math.cos(slot.angle) * halfLen;
-      const dy = Math.sin(slot.angle) * halfLen;
-      const pdx = Math.cos(slot.prevAngle) * halfLen;
-      const pdy = Math.sin(slot.prevAngle) * halfLen;
-
-      // Tangential endpoint velocity from line rotation
-      const vx1 = slot.vx - slot.omega * -dy;
-      const vy1 = slot.vy + slot.omega * -dx;
-      const vx2 = slot.vx - slot.omega * dy;
-      const vy2 = slot.vy + slot.omega * dx;
-
-      newSegments.push({
-        id: slot.id,
-        x1: slot.x - dx,
-        y1: slot.y - dy,
-        x2: slot.x + dx,
-        y2: slot.y + dy,
-        prevX1: slot.prevX - pdx,
-        prevY1: slot.prevY - pdy,
-        prevX2: slot.prevX + pdx,
-        prevY2: slot.prevY + pdy,
-        vx1,
-        vy1,
-        vx2,
-        vy2,
-        cx: slot.x,
-        cy: slot.y,
-        radius: this.lineRadius,
-        restitution: slot.pinching ? 1.05 : 0.94,
-        pinching: slot.pinching,
-        kind: "paddle",
-      });
-
-      newIndicators.push({
-        id: slot.id,
-        thumb: slot.thumb,
-        index: slot.index,
-        pinchX: slot.pinchX,
-        pinchY: slot.pinchY,
-        pinching: slot.pinching,
-        paddleX: slot.x,
-        paddleY: slot.y,
-      });
-    }
-
-    this.segments = newSegments;
-    this.handIndicators = newIndicators;
-    this.gestures = [];
-
-    if (activeCount === 0) {
-      this.primaryGestureLabel = "Show 1 or 2 Hands";
-    } else if (movingCount > 0) {
-      this.primaryGestureLabel = `${activeCount} ${
-        activeCount === 1 ? "Line" : "Lines"
-      } • Moving (${movingCount} Pinched)`;
-    } else {
-      this.primaryGestureLabel = `${activeCount} ${
-        activeCount === 1 ? "Line" : "Lines"
-      } • Pinch to Move`;
+  _freezePrevPositions() {
+    for (const seg of this.segments) {
+      seg.prevX1 = seg.x1;
+      seg.prevY1 = seg.y1;
+      seg.prevX2 = seg.x2;
+      seg.prevY2 = seg.y2;
     }
   }
 
@@ -492,120 +350,236 @@ export class MotionTracker {
       return;
     }
 
-    if (!this.ready || !this.video || this.video.readyState < 2 || !this.handLandmarker) {
+    if (!this.ready || !this.video || this.video.readyState < 2) {
       this.segments = [];
-      this.handIndicators = [];
+      this.joints = [];
       return;
     }
 
     const now = performance.now();
     if (this.video.currentTime === this.lastVideoTime) {
-      // Between webcam frames, keep segments steady at current pose (no phantom sweep)
-      for (const slot of this.paddles) {
-        slot.prevX = slot.x;
-        slot.prevY = slot.y;
-        slot.prevAngle = slot.angle;
-      }
-      this._rebuildSegmentsFromSlots(now);
+      // Between webcam frames, keep segments steady with zero phantom sweep
+      this._freezePrevPositions();
       return;
     }
     this.lastVideoTime = this.video.currentTime;
 
     const drawRect = this.getVideoDrawRect(stageW, stageH);
-    const handRes = this.handLandmarker.detectForVideo(this.video, now);
-    const hands = handRes?.landmarks || [];
+    const mapPoint = (lm) => {
+      const nx = this.mirror ? 1 - lm.x : lm.x;
+      return {
+        x: drawRect.x + nx * drawRect.w,
+        y: drawRect.y + lm.y * drawRect.h,
+      };
+    };
 
-    const handInfos = hands.slice(0, 2).map((lm) => this._extractHandData(lm, drawRect));
-    const assignments = this._assignHandsToSlots(handInfos);
-    const updatedIds = new Set();
+    const newSegments = [];
+    const newJoints = [];
+    const bounceMult = this.superBounce ? 1.24 : 1.0;
 
-    for (const { slot, hand } of assignments) {
-      this._updateSlotFromHand(slot, hand, now);
-      updatedIds.add(slot.id);
+    let peopleCount = 0;
+    let handCount = 0;
+
+    // 1) Multi-Person Full Arms via PoseLandmarker (up to 4 people)
+    if (
+      (this.trackingMode === "both" || this.trackingMode === "arms") &&
+      this.poseLandmarker
+    ) {
+      const poseRes = this.poseLandmarker.detectForVideo(this.video, now);
+      const poses = poseRes?.landmarks || [];
+      peopleCount = poses.length;
+
+      const poseCentroids = poses.map((pose) => {
+        const ls = pose[11];
+        const rs = pose[12];
+        const ref = ls && rs ? { x: (ls.x + rs.x) * 0.5, y: (ls.y + rs.y) * 0.5 } : pose[0];
+        return mapPoint(ref || { x: 0.5, y: 0.5 });
+      });
+      const poseSlots = this._matchToSlots(poseCentroids, this.poseSlotCentroids, 4, now);
+
+      poses.forEach((pose, idx) => {
+        const slotId = poseSlots[idx];
+        const color = PLAYER_COLORS[slotId % PLAYER_COLORS.length];
+        const posePts = {};
+        const neededIds = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+
+        for (const id of neededIds) {
+          const lm = pose[id];
+          if (!lm || (lm.visibility !== undefined && lm.visibility < 0.35)) continue;
+          const mapped = mapPoint(lm);
+          const sm = this._trackLandmark(`pose_${slotId}_${id}`, mapped.x, mapped.y, now);
+          posePts[id] = sm;
+          if (id <= 16) {
+            newJoints.push({ x: sm.x, y: sm.y, kind: "arm", color, r: 6.5 });
+          }
+        }
+
+        for (const chain of ARM_CHAINS) {
+          for (let i = 0; i < chain.length - 1; i++) {
+            const a = posePts[chain[i]];
+            const b = posePts[chain[i + 1]];
+            if (!a || !b) continue;
+            newSegments.push({
+              x1: a.x,
+              y1: a.y,
+              x2: b.x,
+              y2: b.y,
+              prevX1: a.prevX,
+              prevY1: a.prevY,
+              prevX2: b.prevX,
+              prevY2: b.prevY,
+              vx1: a.vx,
+              vy1: a.vy,
+              vx2: b.vx,
+              vy2: b.vy,
+              radius: this.lineRadius + 2,
+              restitution: 0.96 * bounceMult,
+              kind: "arm",
+              color,
+            });
+          }
+        }
+      });
     }
 
-    // Immediately deactivate unseen slots once grace window expires
-    for (const slot of this.paddles) {
-      if (!updatedIds.has(slot.id) && now - slot.lastSeen > 260) {
-        slot.active = false;
-        slot.pinching = false;
+    // 2) Multi-Person Hands & Fingers via HandLandmarker (up to 6 hands)
+    if (
+      (this.trackingMode === "both" || this.trackingMode === "hands") &&
+      this.handLandmarker
+    ) {
+      const handRes = this.handLandmarker.detectForVideo(this.video, now);
+      const hands = handRes?.landmarks || [];
+      handCount = hands.length;
+
+      const handCentroids = hands.map((lms) => mapPoint(lms[9] || lms[0]));
+      const handSlots = this._matchToSlots(handCentroids, this.handSlotCentroids, 6, now);
+
+      hands.forEach((landmarks, idx) => {
+        const slotId = handSlots[idx];
+        // Match color to nearest person pose if available, otherwise slot color
+        let color = PLAYER_COLORS[slotId % PLAYER_COLORS.length];
+        if (this.poseSlotCentroids.size > 0) {
+          let bestD = Infinity;
+          for (const [pSlot, pPos] of this.poseSlotCentroids.entries()) {
+            const d = Math.hypot(handCentroids[idx].x - pPos.x, handCentroids[idx].y - pPos.y);
+            if (d < bestD) {
+              bestD = d;
+              color = PLAYER_COLORS[pSlot % PLAYER_COLORS.length];
+            }
+          }
+        }
+
+        const pts = landmarks.map((lm, i) => {
+          const mapped = mapPoint(lm);
+          return this._trackLandmark(`hand_${slotId}_${i}`, mapped.x, mapped.y, now);
+        });
+
+        for (const chain of HAND_FINGER_CHAINS) {
+          for (let i = 0; i < chain.length - 1; i++) {
+            const a = pts[chain[i]];
+            const b = pts[chain[i + 1]];
+            newSegments.push({
+              x1: a.x,
+              y1: a.y,
+              x2: b.x,
+              y2: b.y,
+              prevX1: a.prevX,
+              prevY1: a.prevY,
+              prevX2: b.prevX,
+              prevY2: b.prevY,
+              vx1: a.vx,
+              vy1: a.vy,
+              vx2: b.vx,
+              vy2: b.vy,
+              radius: Math.max(5, this.lineRadius - 2),
+              restitution: 0.98 * bounceMult,
+              kind: "hand",
+              color,
+            });
+          }
+        }
+
+        for (const jIdx of [0, 4, 8, 12, 16, 20]) {
+          newJoints.push({
+            x: pts[jIdx].x,
+            y: pts[jIdx].y,
+            kind: "hand",
+            color,
+            r: jIdx === 0 ? 6 : 4,
+          });
+        }
+      });
+    }
+
+    // Prune stale landmarks
+    for (const [key, val] of this.smoothedPoints.entries()) {
+      if (now - val.lastSeen > 650) {
+        this.smoothedPoints.delete(key);
       }
     }
 
-    this._rebuildSegmentsFromSlots(now);
+    this.segments = newSegments;
+    this.joints = newJoints;
+    this.gestures = [];
+
+    if (peopleCount > 0 || handCount > 0) {
+      const parts = [];
+      if (peopleCount > 0) parts.push(`${peopleCount} ${peopleCount === 1 ? "Person" : "People"}`);
+      if (handCount > 0) parts.push(`${handCount} ${handCount === 1 ? "Hand" : "Hands"}`);
+      this.primaryGestureLabel = parts.join(" • ");
+    } else {
+      this.primaryGestureLabel = "Show Arms & Hands";
+    }
   }
 
   _updateMouse(dt) {
     const safeDt = Math.max(dt, 1 / 120);
-    const slot = this.paddles[0];
-    slot.active = true;
-    const prevX = slot.x;
-    const prevY = slot.y;
-    const prevAngle = slot.angle;
+    const rawVx = (this.pointer.x - this.pointer.prevX) / safeDt;
+    const rawVy = (this.pointer.y - this.pointer.prevY) / safeDt;
+    this.pointer.vx = Math.max(-1800, Math.min(1800, this.pointer.vx * 0.3 + rawVx * 0.7));
+    this.pointer.vy = Math.max(-1800, Math.min(1800, this.pointer.vy * 0.3 + rawVy * 0.7));
 
-    const grabbing = this.pointer.downLeft || this.pointer.active;
-    if (this.pointer.downLeft) {
-      const rawVx = (this.pointer.x - this.pointer.prevX) / safeDt;
-      const rawVy = (this.pointer.y - this.pointer.prevY) / safeDt;
-      slot.vx = Math.max(-1800, Math.min(1800, slot.vx * 0.3 + rawVx * 0.7));
-      slot.vy = Math.max(-1800, Math.min(1800, slot.vy * 0.3 + rawVy * 0.7));
-      slot.x = this.pointer.x;
-      slot.y = this.pointer.y;
-      slot.pinching = true;
-    } else if (!this.pointer.active) {
-      slot.x = 640;
-      slot.y = 520;
-      slot.vx = 0;
-      slot.vy = 0;
-      slot.pinching = false;
-    } else {
-      // Allow moving freely on hover or clicking to move in mouse mode
-      const rawVx = (this.pointer.x - this.pointer.prevX) / safeDt;
-      const rawVy = (this.pointer.y - this.pointer.prevY) / safeDt;
-      slot.vx = Math.max(-1800, Math.min(1800, slot.vx * 0.3 + rawVx * 0.7));
-      slot.vy = Math.max(-1800, Math.min(1800, slot.vy * 0.3 + rawVy * 0.7));
-      slot.x = this.pointer.x;
-      slot.y = this.pointer.y;
-      slot.pinching = grabbing;
-    }
+    const autoTilt = Math.max(-0.35, Math.min(0.35, this.pointer.vx * 0.00025));
+    const angle = this.pointer.angle + autoTilt;
+    const halfLen = 105;
+    const dx = Math.cos(angle) * halfLen;
+    const dy = Math.sin(angle) * halfLen;
+
+    const px = this.pointer.active ? this.pointer.x : 640;
+    const py = this.pointer.active ? this.pointer.y : 520;
+    const ppx = this.pointer.active ? this.pointer.prevX : 640;
+    const ppy = this.pointer.active ? this.pointer.prevY : 520;
 
     this.pointer.prevX = this.pointer.x;
     this.pointer.prevY = this.pointer.y;
 
-    const autoTilt = Math.max(-0.35, Math.min(0.35, slot.vx * 0.00025));
-    const angle = this.pointer.angle + autoTilt;
-    slot.angle = angle;
-    const halfLen = this.lineLength * 0.5;
-    const dx = Math.cos(angle) * halfLen;
-    const dy = Math.sin(angle) * halfLen;
-    const pdx = Math.cos(prevAngle) * halfLen;
-    const pdy = Math.sin(prevAngle) * halfLen;
+    const bounceMult = this.superBounce ? 1.24 : 1.0;
 
     this.segments = [
       {
-        id: 0,
-        x1: slot.x - dx,
-        y1: slot.y - dy,
-        x2: slot.x + dx,
-        y2: slot.y + dy,
-        prevX1: prevX - pdx,
-        prevY1: prevY - pdy,
-        prevX2: prevX + pdx,
-        prevY2: prevY + pdy,
-        vx1: slot.vx,
-        vy1: slot.vy,
-        vx2: slot.vx,
-        vy2: slot.vy,
-        cx: slot.x,
-        cy: slot.y,
+        x1: px - dx,
+        y1: py - dy,
+        x2: px + dx,
+        y2: py + dy,
+        prevX1: ppx - dx,
+        prevY1: ppy - dy,
+        prevX2: ppx + dx,
+        prevY2: ppy + dy,
+        vx1: this.pointer.vx,
+        vy1: this.pointer.vy,
+        vx2: this.pointer.vx,
+        vy2: this.pointer.vy,
         radius: this.lineRadius,
-        restitution: this.pointer.downLeft ? 1.15 : 0.96,
-        pinching: this.pointer.downLeft,
-        kind: "paddle",
+        restitution: (this.pointer.downLeft ? 1.15 : 0.96) * bounceMult,
+        kind: "hand",
+        color: "#38f2ff",
       },
     ];
-    this.handIndicators = [];
+    this.joints = [
+      { x: px - dx, y: py - dy, kind: "hand", color: "#38f2ff", r: 6 },
+      { x: px + dx, y: py + dy, kind: "hand", color: "#38f2ff", r: 6 },
+    ];
     this.gestures = [];
-    this.primaryGestureLabel = "1 Line • Mouse Active (Scroll to Tilt)";
+    this.primaryGestureLabel = "Mouse Line (Scroll to Tilt)";
   }
 }
