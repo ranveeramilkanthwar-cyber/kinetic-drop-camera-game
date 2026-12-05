@@ -20,9 +20,9 @@ export const LEVELS = [
   {
     id: 1,
     name: "Warm-Up Bounce",
-    hint: "A gentle shield blocks direct drops! Pinch to move your line, grab the gold stars, and guide the ball into the big center hole.",
+    hint: "The ball drops randomly from any side at the top! Use your arms, hands, and fingers to guide it into the center hole.",
     goalsRequired: 2,
-    dropOffsetRange: 95,
+    dropOffsetRange: 540,
     build: () => ({
       hole: { x: 640, y: 360, r: 58 },
       spawner: { x: 640, y: 54 },
@@ -38,16 +38,16 @@ export const LEVELS = [
       pickups: makePickups([
         { x: 470, y: 245 },
         { x: 810, y: 245 },
-        { x: 640, y: 495, powerKind: "WIDE_LINE" },
+        { x: 640, y: 495, powerKind: "SUPER_BOUNCE" },
       ]),
     }),
   },
   {
     id: 2,
     name: "Side-Step Shield",
-    hint: "The orange shield slowly slides to guard the top! Bank your shot from the side or grab the Mega Vortex orb.",
+    hint: "The orange shield slowly slides to guard the top! Catch side drops with your arms & fingers and bank into the center hole.",
     goalsRequired: 3,
-    dropOffsetRange: 135,
+    dropOffsetRange: 540,
     build: () => ({
       hole: { x: 640, y: 360, r: 55 },
       spawner: { x: 640, y: 54 },
@@ -82,9 +82,9 @@ export const LEVELS = [
   {
     id: 3,
     name: "Orbiting Gate",
-    hint: "Two gentle shields orbit the center hole with wide openings. Time your bounce through the gap!",
+    hint: "Two gentle shields orbit the center hole with wide openings. Time your arm or hand bounce through the gap!",
     goalsRequired: 3,
-    dropOffsetRange: 155,
+    dropOffsetRange: 540,
     build: () => ({
       hole: { x: 640, y: 360, r: 53 },
       spawner: { x: 640, y: 54 },
@@ -126,9 +126,9 @@ export const LEVELS = [
   {
     id: 4,
     name: "Pinball Boost",
-    hint: "Use the glowing bumpers and slow spinner to ricochet the ball into the center vortex!",
+    hint: "Use the glowing bumpers and slow spinner to ricochet random top drops into the center vortex!",
     goalsRequired: 3,
-    dropOffsetRange: 175,
+    dropOffsetRange: 540,
     build: () => ({
       hole: { x: 640, y: 360, r: 51 },
       spawner: { x: 640, y: 54 },
@@ -157,7 +157,7 @@ export const LEVELS = [
       pickups: makePickups([
         { x: 270, y: 245 },
         { x: 1010, y: 245 },
-        { x: 510, y: 485, powerKind: "WIDE_LINE" },
+        { x: 510, y: 485, powerKind: "SUPER_BOUNCE" },
         { x: 770, y: 485, powerKind: "MEGA_VORTEX" },
       ]),
     }),
@@ -165,9 +165,9 @@ export const LEVELS = [
   {
     id: 5,
     name: "Laser Dodge",
-    hint: "Keep the ball away from the red corner lasers! Use 2 hands for 2 lines to block and steer.",
+    hint: "Keep the ball away from the red corner lasers! Team up with friends or use both arms & hands to steer.",
     goalsRequired: 4,
-    dropOffsetRange: 185,
+    dropOffsetRange: 540,
     build: () => ({
       hole: { x: 640, y: 360, r: 50 },
       spawner: { x: 640, y: 54 },
@@ -215,9 +215,9 @@ export const LEVELS = [
   {
     id: 6,
     name: "Endless Vortex",
-    hint: "Endless arcade mode! Collect stars & power-ups and build massive streaks.",
+    hint: "Endless arcade mode! Balls drop anywhere across the top—collect stars & power-ups and build huge streaks.",
     goalsRequired: Infinity,
-    dropOffsetRange: 210,
+    dropOffsetRange: 540,
     build: () => ({
       hole: { x: 640, y: 360, r: 49 },
       spawner: { x: 640, y: 54 },
@@ -268,7 +268,7 @@ export const LEVELS = [
       pickups: makePickups([
         { x: 465, y: 240 },
         { x: 815, y: 240 },
-        { x: 255, y: 455, powerKind: "WIDE_LINE" },
+        { x: 255, y: 455, powerKind: "SUPER_BOUNCE" },
         { x: 1025, y: 455, powerKind: "MEGA_VORTEX" },
       ]),
     }),
