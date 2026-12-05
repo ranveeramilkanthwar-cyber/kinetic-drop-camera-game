@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kinetic Drop — Finger-Line Camera Game</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div class="hud-brand">
+        <span class="brand-dot"></span>
+        <h1>KINETIC DROP</h1>
+        <span id="levelBadge" class="pill pill-accent">LVL 1</span>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-card">
+          <span class="stat-label">GOALS</span>
+          <span id="goalsText" class="stat-value">0 / 3</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">NEXT DROP</span>
+          <span id="dropTimerText" class="stat-value timer-value">2.5s</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">SCORE</span>
+          <span id="scoreText" class="stat-value">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">STREAK</span>
+          <span id="streakText" class="stat-value">x1</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <span id="gestureBadge" class="pill pill-muted">Waiting…</span>
+        <button id="btnModeToggle" class="btn btn-ghost" title="Switch between Camera and Mouse practice mode">
+          📷 Camera
+        </button>
+        <button id="btnSettings" class="btn btn-ghost" title="Game settings">⚙️</button>
+        <button id="btnMute" class="btn btn-ghost" title="Toggle sound">🔊</button>
+        <button id="btnPause" class="btn btn-ghost" title="Pause / Resume">⏸</button>
+      </div>
+    </header>
+
+    <!-- Main Game Stage -->
+    <main class="stage-wrap">
+      <div class="stage-frame">
+        <video id="webcam" playsinline autoplay muted hidden></video>
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+        <!-- Center Toast Banner -->
+        <div id="stageToast" class="stage-toast hidden"></div>
+
+        <!-- Start / Level / Pause / Game Over Overlay -->
+        <div id="overlayModal" class="overlay-modal">
+          <div class="modal-card">
+            <div class="modal-badge">WEBCAM MOTION ARCADE</div>
+            <h2 id="modalTitle">Pinch to Move Your Lines</h2>
+            <p id="modalDesc" class="modal-desc">
+              A ball drops from the top after the countdown timer. Show <strong>1 hand</strong> for <strong>1 line</strong> or <strong>2 hands</strong> for <strong>2 lines</strong>! <strong>Pinch</strong> (thumb + index) to grab and move a line in real time, and release to lock it in place.
+            </p>
+
+            <div class="how-to-grid">
+              <div class="how-item">
+                <span class="how-icon">🤏</span>
+                <div>
+                  <strong>Pinch = Move Line</strong>
+                  <small>1 hand shows 1 line, 2 hands show 2 lines</small>
+                </div>
+              </div>
+              <div class="how-item">
+                <span class="how-icon">⏱️</span>
+                <div>
+                  <strong>Timed Top Drop</strong>
+                  <small>Watch the top tube countdown before each drop</small>
+                </div>
+              </div>
+              <div class="how-item">
+                <span class="how-icon">🌀</span>
+                <div>
+                  <strong>Center Hole Goal</strong>
+                  <small>Navigate past shields, spinners &amp; deflectors</small>
+                </div>
+              </div>
+            </div>
+
+            <div id="levelSelectRow" class="level-select-row"></div>
+
+            <div id="loadingStatus" class="loading-status hidden">
+              <span class="spinner"></span>
+              <span id="loadingText">Initializing camera &amp; vision tracking…</span>
+            </div>
+
+            <div class="modal-actions">
+              <button id="btnStartCamera" class="btn btn-primary btn-lg">
+                Start with Camera
+              </button>
+              <button id="btnStartMouse" class="btn btn-secondary btn-lg">
+                Practice with Mouse
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings Drawer -->
+        <div id="settingsPanel" class="settings-panel hidden">
+          <div class="settings-header">
+            <h3>Game &amp; Tracking Settings</h3>
+            <button id="btnCloseSettings" class="btn btn-ghost">✕</button>
+          </div>
+          <div class="settings-body">
+            <label class="setting-row">
+              <span>Tracking Speed</span>
+              <select id="selResponsiveness">
+                <option value="realtime" selected>Ultra Fast (Real-time)</option>
+                <option value="balanced">Balanced</option>
+                <option value="smooth">Smooth</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Line Angle</span>
+              <select id="selAngleMode">
+                <option value="tilt" selected>Tilt with Hand</option>
+                <option value="flat">Always Flat</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Line Length</span>
+              <input id="rngLineLength" type="range" min="110" max="270" value="185" />
+            </label>
+            <label class="setting-row">
+              <span>Drop Timer Delay</span>
+              <select id="selDropDelay">
+                <option value="1.5">Fast (1.5s)</option>
+                <option value="2.5" selected>Normal (2.5s)</option>
+                <option value="4.0">Relaxed (4.0s)</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Line Thickness</span>
+              <input id="rngLineWidth" type="range" min="6" max="20" value="11" />
+            </label>
+            <label class="setting-row">
+              <span>Camera Mirror</span>
+              <input id="chkMirror" type="checkbox" checked />
+            </label>
+            <label class="setting-row">
+              <span>Show Camera Video</span>
+              <input id="chkShowVideo" type="checkbox" checked />
+            </label>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="hud-bottom">
+      <span id="levelTitleText">Level 1: The Top Deflector</span>
+      <span class="sep">•</span>
+      <span id="levelHintText">Hold your fingers under the ball to catch and steer it around the center shield!</span>
+    </footer>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
