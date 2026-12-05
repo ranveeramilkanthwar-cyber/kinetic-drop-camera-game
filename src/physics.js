@@ -5,12 +5,12 @@ export class PhysicsEngine {
   constructor(width = 1280, height = 720) {
     this.width = width;
     this.height = height;
-    this.gravity = 610;
-    this.maxSpeed = 1040;
+    this.gravity = 520;
+    this.maxSpeed = 1000;
     this.subSteps = 10;
   }
 
-  createBall(x = 640, y = 78, vx = 0, vy = 40) {
+  createBall(x = 640, y = 78, vx = 0, vy = 40, golden = false) {
     return {
       x,
       y,
@@ -19,6 +19,7 @@ export class PhysicsEngine {
       r: 17,
       angle: 0,
       spin: 0,
+      golden,
       alive: true,
       trail: [],
       goalHoldTime: 0,
@@ -26,10 +27,11 @@ export class PhysicsEngine {
     };
   }
 
-  step(ball, dt, playerSegments, gestures, levelState) {
+  step(ball, dt, playerSegments, gestures, levelState, options = {}) {
     const events = {
       playerHits: [],
       obstacleHits: [],
+      collectedPickups: [],
       hazardHit: false,
       scored: false,
       fellOut: false,
@@ -39,6 +41,7 @@ export class PhysicsEngine {
 
     const subDt = Math.min(dt, 0.05) / this.subSteps;
     const hole = levelState.hole;
+    const effectiveHoleR = options.megaVortex ? hole.r * 1.24 : hole.r;
 
     for (let s = 0; s < this.subSteps; s++) {
       // Gravity
@@ -53,12 +56,12 @@ export class PhysicsEngine {
       const hdx = hole.x - ball.x;
       const hdy = hole.y - ball.y;
       const hDist = Math.hypot(hdx, hdy);
-      if (hDist < hole.r * 1.55 && hDist > 1) {
-        const strength = (1 - hDist / (hole.r * 1.55)) * 1350;
+      if (hDist < effectiveHoleR * 1.65 && hDist > 1) {
+        const strength = (1 - hDist / (effectiveHoleR * 1.65)) * 1450;
         ball.vx += (hdx / hDist) * strength * subDt;
         ball.vy += (hdy / hDist) * strength * subDt;
         // Slight damping inside rim so it drops in instead of orbiting endlessly
-        if (hDist < hole.r) {
+        if (hDist < effectiveHoleR) {
           ball.vx *= 0.992;
           ball.vy *= 0.992;
         }
@@ -145,6 +148,19 @@ export class PhysicsEngine {
         if (ball.vy < 0) ball.vy = Math.abs(ball.vy) * 0.75;
       }
 
+      // Collectible stars & power-ups check
+      if (levelState.pickups) {
+        for (const item of levelState.pickups) {
+          if (!item.active) continue;
+          const pd = Math.hypot(ball.x - item.x, ball.y - item.y);
+          if (pd < ball.r + item.r) {
+            item.active = false;
+            item.respawnTimer = item.type === "power" ? 12 : 7;
+            events.collectedPickups.push(item);
+          }
+        }
+      }
+
       // Clamp speed
       const spd = Math.hypot(ball.vx, ball.vy);
       if (spd > this.maxSpeed) {
@@ -155,7 +171,7 @@ export class PhysicsEngine {
 
       // Center hole capture check
       const finalDist = Math.hypot(hole.x - ball.x, hole.y - ball.y);
-      if (finalDist < hole.r * 0.62) {
+      if (finalDist < effectiveHoleR * 0.65) {
         events.scored = true;
         ball.alive = false;
         return events;
