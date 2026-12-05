@@ -104,6 +104,25 @@ export class SoundFX {
     });
   }
 
+  playPickup(isPower = false) {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = isPower ? [587.33, 783.99, 1174.66] : [880, 1174.66];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      const t = now + idx * 0.045;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
+  }
+
   playHazard() {
     const ctx = this._ensureCtx();
     if (!ctx) return;
