@@ -85,29 +85,45 @@ export class PhysicsEngine {
         ball.vy = Math.abs(ball.vy) * 0.78;
       }
 
-      // Swept player line collisions (interpolated across sub-steps to prevent tunneling)
+      // Swept player line collisions: resolve penetration cleanly across overlapping
+      // hand/finger bones, then apply ONE unified impulse from the deepest contact.
       const frac = (s + 1) / this.subSteps;
+      let bestContact = null;
       for (const seg of playerSegments) {
         const sx1 = (seg.prevX1 ?? seg.x1) + (seg.x1 - (seg.prevX1 ?? seg.x1)) * frac;
         const sy1 = (seg.prevY1 ?? seg.y1) + (seg.y1 - (seg.prevY1 ?? seg.y1)) * frac;
         const sx2 = (seg.prevX2 ?? seg.x2) + (seg.x2 - (seg.prevX2 ?? seg.x2)) * frac;
         const sy2 = (seg.prevY2 ?? seg.y2) + (seg.y2 - (seg.prevY2 ?? seg.y2)) * frac;
-        const hit = this._resolveCircleSegment(
+        const contact = this._findSegmentContact(ball, sx1, sy1, sx2, sy2, seg.radius);
+        if (!contact) continue;
+
+        // Push ball out of penetration immediately so fingers stay solid
+        ball.x += contact.nx * contact.overlap;
+        ball.y += contact.ny * contact.overlap;
+
+        if (!bestContact || contact.overlap > bestContact.overlap) {
+          bestContact = { ...contact, seg };
+        }
+      }
+
+      if (bestContact) {
+        const hit = this._applySegmentImpulse(
           ball,
-          sx1,
-          sy1,
-          sx2,
-          sy2,
-          seg.radius,
-          seg.vx1,
-          seg.vy1,
-          seg.vx2,
-          seg.vy2,
-          seg.restitution ?? 0.96,
-          0.18
+          bestContact,
+          bestContact.seg.vx1,
+          bestContact.seg.vy1,
+          bestContact.seg.vx2,
+          bestContact.seg.vy2,
+          bestContact.seg.restitution ?? 0.96,
+          0.16
         );
         if (hit && hit.impact > 35) {
-          events.playerHits.push({ x: hit.cx, y: hit.cy, impact: hit.impact, kind: seg.kind });
+          events.playerHits.push({
+            x: hit.cx,
+            y: hit.cy,
+            impact: hit.impact,
+            kind: bestContact.seg.kind,
+          });
         }
       }
 
@@ -192,20 +208,7 @@ export class PhysicsEngine {
     return events;
   }
 
-  _resolveCircleSegment(
-    ball,
-    x1,
-    y1,
-    x2,
-    y2,
-    segRadius,
-    vx1,
-    vy1,
-    vx2,
-    vy2,
-    restitution,
-    friction
-  ) {
+  _findSegmentContact(ball, x1, y1, x2, y2, segRadius) {
     const abx = x2 - x1;
     const aby = y2 - y1;
     const abLenSq = abx * abx + aby * aby;
@@ -230,14 +233,19 @@ export class PhysicsEngine {
       ny = dy / dist;
     }
 
-    // Separate ball from segment
-    const overlap = minDist - dist;
-    ball.x += nx * overlap;
-    ball.y += ny * overlap;
+    return { cx, cy, nx, ny, t, overlap: minDist - dist };
+  }
 
-    // Interpolated segment velocity at contact point
-    const svx = vx1 + (vx2 - vx1) * t;
-    const svy = vy1 + (vy2 - vy1) * t;
+  _applySegmentImpulse(ball, contact, vx1, vy1, vx2, vy2, restitution, friction) {
+    const { cx, cy, nx, ny, t } = contact;
+
+    // Interpolated segment velocity at contact point (clamped for natural control)
+    const rawSvx = vx1 + (vx2 - vx1) * t;
+    const rawSvy = vy1 + (vy2 - vy1) * t;
+    const svMag = Math.hypot(rawSvx, rawSvy);
+    const maxSwipe = 1050;
+    const svx = svMag > maxSwipe ? (rawSvx / svMag) * maxSwipe : rawSvx;
+    const svy = svMag > maxSwipe ? (rawSvy / svMag) * maxSwipe : rawSvy;
 
     const rvx = ball.vx - svx;
     const rvy = ball.vy - svy;
@@ -245,7 +253,7 @@ export class PhysicsEngine {
 
     if (velAlongNormal < 0) {
       // Smooth cradling for gentle resting contacts; full bounce on drops/swipes
-      const effRest = -velAlongNormal < 85 ? 0.08 : restitution;
+      const effRest = -velAlongNormal < 90 ? 0.08 : restitution;
       const j = -(1 + effRest) * velAlongNormal;
       ball.vx += nx * j;
       ball.vy += ny * j;
