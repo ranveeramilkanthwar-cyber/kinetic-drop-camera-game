@@ -300,6 +300,14 @@ export class GameRenderer {
 
     ctx.save();
 
+    // Top horizontal drop rail showing the ball can spawn from any side
+    ctx.strokeStyle = "rgba(56, 242, 255, 0.2)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(64, 14);
+    ctx.lineTo(this.canvas.width - 64, 14);
+    ctx.stroke();
+
     // Drop trajectory preview guide while waiting
     if (dropState.waiting) {
       ctx.strokeStyle = isGolden
@@ -405,8 +413,8 @@ export class GameRenderer {
       } else {
         // Power-up orb
         const palette =
-          item.powerKind === "WIDE_LINE"
-            ? { color: "#38f2ff", label: "WIDE" }
+          item.powerKind === "SUPER_BOUNCE"
+            ? { color: "#38f2ff", label: "BOUNCE" }
             : item.powerKind === "MEGA_VORTEX"
             ? { color: "#3df59e", label: "MEGA" }
             : { color: "#c77dff", label: "SLOW" };
@@ -547,93 +555,41 @@ export class GameRenderer {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
+    const superBounce = !!tracker.superBounce;
+
+    // Draw every person's arm, hand, and finger segments as glowing neon lines
     for (const seg of tracker.segments) {
-      const isMoving = !!seg.pinching;
-      const color = isMoving
-        ? seg.id === 0
-          ? "#38f2ff"
-          : "#3df59e"
-        : seg.id === 0
-        ? "#4ea8de"
-        : "#a78bfa";
+      const color = superBounce ? "#ffe066" : seg.color || "#38f2ff";
 
       // Outer glow halo
       ctx.strokeStyle = color;
       ctx.shadowColor = color;
-      ctx.shadowBlur = isMoving ? 24 : 11;
-      ctx.lineWidth = seg.radius * 1.65;
-      ctx.globalAlpha = isMoving ? 0.58 : 0.36;
+      ctx.shadowBlur = superBounce ? 22 : 15;
+      ctx.lineWidth = seg.radius * 1.5;
+      ctx.globalAlpha = superBounce ? 0.56 : 0.44;
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
 
-      // Crisp inner kinetic bar
+      // Crisp inner line core
       ctx.shadowBlur = 0;
-      ctx.globalAlpha = 0.98;
-      ctx.strokeStyle = isMoving ? "#ffffff" : "#d6ecff";
-      ctx.lineWidth = Math.max(4, seg.radius * 0.65);
+      ctx.globalAlpha = 0.96;
+      ctx.strokeStyle = "#f2fbff";
+      ctx.lineWidth = Math.max(3, seg.radius * 0.55);
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
-
-      // End-caps
-      ctx.fillStyle = color;
-      for (const pt of [
-        { x: seg.x1, y: seg.y1, r: seg.radius * 0.5 },
-        { x: seg.x2, y: seg.y2, r: seg.radius * 0.5 },
-      ]) {
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Center grip node
-      ctx.fillStyle = isMoving ? "#ffd166" : "rgba(255, 255, 255, 0.78)";
-      ctx.beginPath();
-      ctx.arc(seg.cx, seg.cy, isMoving ? 7 : 4.5, 0, Math.PI * 2);
-      ctx.fill();
     }
 
-    // Thumb + index pinch cursors
-    for (const ind of tracker.handIndicators || []) {
-      const accent = ind.pinching ? "#ffd166" : "rgba(56, 242, 255, 0.85)";
-
-      if (!ind.pinching) {
-        const d = Math.hypot(ind.pinchX - ind.paddleX, ind.pinchY - ind.paddleY);
-        if (d > 24) {
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([5, 6]);
-          ctx.beginPath();
-          ctx.moveTo(ind.pinchX, ind.pinchY);
-          ctx.lineTo(ind.paddleX, ind.paddleY);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      }
-
-      ctx.fillStyle = accent;
-      ctx.globalAlpha = 0.95;
-      for (const tip of [ind.thumb, ind.index]) {
-        ctx.beginPath();
-        ctx.arc(tip.x, tip.y, ind.pinching ? 5.5 : 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = ind.pinching ? 3 : 2;
+    // Joint nodes (shoulders, elbows, wrists, knuckles, fingertips)
+    ctx.globalAlpha = 1;
+    for (const j of tracker.joints || []) {
+      ctx.fillStyle = j.kind === "arm" ? j.color || "#4cc9f0" : "#ffffff";
       ctx.beginPath();
-      ctx.arc(ind.pinchX, ind.pinchY, ind.pinching ? 16 : 12, 0, Math.PI * 2);
-      ctx.stroke();
-
-      if (!ind.pinching) {
-        ctx.fillStyle = "rgba(238, 246, 255, 0.9)";
-        ctx.font = "700 11px Inter, Segoe UI, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("PINCH TO MOVE", ind.pinchX, ind.pinchY - 18);
-      }
+      ctx.arc(j.x, j.y, j.r, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
