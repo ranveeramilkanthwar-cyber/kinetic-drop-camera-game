@@ -41,6 +41,7 @@
 
       <div class="hud-actions">
         <span id="powerBadge" class="pill pill-power hidden">⚡ BOOST</span>
+        <span id="fpsBadge" class="pill pill-live">60 FPS</span>
         <span id="gestureBadge" class="pill pill-muted">Waiting…</span>
         <button id="btnModeToggle" class="btn btn-ghost" title="Switch between Camera and Mouse practice mode">
           📷 Camera
@@ -119,6 +120,13 @@
           </div>
           <div class="settings-body">
             <label class="setting-row">
+              <span>Players Capacity</span>
+              <select id="selCapacityMode">
+                <option value="duo" selected>1–2 People (Fastest)</option>
+                <option value="group">Group (Up to 4 People)</option>
+              </select>
+            </label>
+            <label class="setting-row">
               <span>Tracking Mode</span>
               <select id="selTrackingMode">
                 <option value="both" selected>Arms + Hands + Fingers</option>
@@ -160,9 +168,11 @@
     </main>
 
     <footer class="hud-bottom">
-      <span id="levelTitleText">Level 1: The Top Deflector</span>
+      <div id="quickLevels" class="quick-levels"></div>
       <span class="sep">•</span>
-      <span id="levelHintText">Hold your fingers under the ball to catch and steer it around the center shield!</span>
+      <span id="levelTitleText">Level 1: Warm-Up Bounce</span>
+      <span class="sep">•</span>
+      <span id="levelHintText">The ball drops randomly from any side at the top!</span>
     </footer>
   </div>
 
