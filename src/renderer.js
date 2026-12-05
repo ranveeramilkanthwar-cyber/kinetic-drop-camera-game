@@ -84,7 +84,7 @@ export class GameRenderer {
     const ctx = this.ctx;
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const { tracker, ball, levelState, dropState, elapsed, activePower } = state;
+    const { tracker, ball, levelState, dropState, elapsed, activePower, goals, goalsRequired } = state;
 
     ctx.clearRect(0, 0, W, H);
     ctx.save();
@@ -103,7 +103,7 @@ export class GameRenderer {
 
     // 3. Center Target Vortex Hole
     if (levelState) {
-      this._drawCenterHole(ctx, levelState.hole, elapsed, activePower);
+      this._drawCenterHole(ctx, levelState.hole, elapsed, activePower, goals, goalsRequired);
     }
 
     // 4. Top Ball Spawner & Drop Countdown
@@ -222,7 +222,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _drawCenterHole(ctx, hole, elapsed, activePower) {
+  _drawCenterHole(ctx, hole, elapsed, activePower, goals = 0, goalsRequired = 3) {
     const isMega = activePower?.kind === "MEGA_VORTEX";
     const r = isMega ? hole.r * 1.24 : hole.r;
     const { x, y } = hole;
@@ -283,12 +283,30 @@ export class GameRenderer {
     ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Goal progress segments around the center hole
     ctx.setLineDash([]);
+    if (Number.isFinite(goalsRequired) && goalsRequired > 0) {
+      const segSpan = (Math.PI * 2) / goalsRequired;
+      const gap = 0.14;
+      for (let i = 0; i < goalsRequired; i++) {
+        const start = -Math.PI / 2 + i * segSpan + gap * 0.5;
+        const end = -Math.PI / 2 + (i + 1) * segSpan - gap * 0.5;
+        ctx.lineWidth = 4;
+        ctx.strokeStyle =
+          i < goals ? "#ffd166" : "rgba(255, 255, 255, 0.14)";
+        ctx.shadowColor = i < goals ? "#ffd166" : "transparent";
+        ctx.shadowBlur = i < goals ? 10 : 0;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 9, start, end);
+        ctx.stroke();
+      }
+    }
+
     ctx.shadowBlur = 0;
     ctx.fillStyle = isMega ? "#ffd166" : "rgba(61, 245, 158, 0.92)";
     ctx.font = "800 11px Inter, Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(isMega ? "MEGA HOLE" : "CENTER HOLE", x, y + r + 18);
+    ctx.fillText(isMega ? "MEGA HOLE" : "CENTER HOLE", x, y + r + 24);
 
     ctx.restore();
   }
@@ -556,6 +574,22 @@ export class GameRenderer {
     ctx.lineJoin = "round";
 
     const superBounce = !!tracker.superBounce;
+
+    // Translucent cyber-palm glow fill for each hand
+    for (const poly of tracker.palmPolys || []) {
+      if (poly.points.length < 3) continue;
+      ctx.save();
+      ctx.fillStyle = superBounce ? "#ffe066" : poly.color || "#38f2ff";
+      ctx.globalAlpha = superBounce ? 0.24 : 0.15;
+      ctx.beginPath();
+      poly.points.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Draw every person's arm, hand, and finger segments as glowing neon lines
     for (const seg of tracker.segments) {
