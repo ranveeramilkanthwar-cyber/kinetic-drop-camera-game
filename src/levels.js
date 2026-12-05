@@ -1,167 +1,187 @@
-// Level definitions and dynamic obstacle kinematics.
+// Level definitions, collectible stars & power-ups, and obstacle kinematics.
 // Logical playfield: 1280 x 720, center hole at (640, 360).
+
+function makePickups(coords) {
+  return coords.map((c, idx) => ({
+    id: idx,
+    type: c.powerKind ? "power" : "star",
+    powerKind: c.powerKind || null,
+    x: c.x,
+    y: c.y,
+    baseY: c.y,
+    r: c.powerKind ? 20 : 17,
+    active: true,
+    respawnTimer: 0,
+    phase: idx * 1.4,
+  }));
+}
 
 export const LEVELS = [
   {
     id: 1,
-    name: "The Top Deflector",
-    hint: "A roof shield blocks direct drops! Pinch to move your line under the ball and guide it into the center hole.",
-    goalsRequired: 3,
-    dropOffsetRange: 120,
+    name: "Warm-Up Bounce",
+    hint: "A gentle shield blocks direct drops! Pinch to move your line, grab the gold stars, and guide the ball into the big center hole.",
+    goalsRequired: 2,
+    dropOffsetRange: 95,
     build: () => ({
-      hole: { x: 640, y: 360, r: 46 },
+      hole: { x: 640, y: 360, r: 58 },
       spawner: { x: 640, y: 54 },
       obstacles: [
-        // Angled roof deflector right above the center hole
-        { type: "bar", x: 565, y: 215, w: 175, h: 18, angle: -0.34, restitution: 0.96, flash: 0 },
-        { type: "bar", x: 715, y: 215, w: 175, h: 18, angle: 0.34, restitution: 0.96, flash: 0 },
-        // Lower side bumpers to keep action near center
-        { type: "bumper", x: 370, y: 410, r: 26, restitution: 1.15, kick: 90, flash: 0 },
-        { type: "bumper", x: 910, y: 410, r: 26, restitution: 1.15, kick: 90, flash: 0 },
+        // Single friendly flat roof deflector above the center hole
+        { type: "bar", x: 640, y: 210, w: 150, h: 16, angle: 0, restitution: 0.94, flash: 0 },
+        // Side angled guide rails that bounce stray balls back toward the center
+        { type: "bar", x: 240, y: 455, w: 140, h: 15, angle: 0.36, restitution: 0.96, flash: 0 },
+        { type: "bar", x: 1040, y: 455, w: 140, h: 15, angle: -0.36, restitution: 0.96, flash: 0 },
+        { type: "bumper", x: 400, y: 330, r: 24, restitution: 1.12, kick: 75, flash: 0 },
+        { type: "bumper", x: 880, y: 330, r: 24, restitution: 1.12, kick: 75, flash: 0 },
       ],
+      pickups: makePickups([
+        { x: 470, y: 245 },
+        { x: 810, y: 245 },
+        { x: 640, y: 495, powerKind: "WIDE_LINE" },
+      ]),
     }),
   },
   {
     id: 2,
-    name: "Avoiding Goalie Shield",
-    hint: "The top blocker slides to intercept your ball! Curve or bounce around it into the center vortex.",
+    name: "Side-Step Shield",
+    hint: "The orange shield slowly slides to guard the top! Bank your shot from the side or grab the Mega Vortex orb.",
     goalsRequired: 3,
-    dropOffsetRange: 160,
+    dropOffsetRange: 135,
     build: () => ({
-      hole: { x: 640, y: 360, r: 44 },
+      hole: { x: 640, y: 360, r: 55 },
       spawner: { x: 640, y: 54 },
       obstacles: [
-        // Active avoiding/guarding shield above center hole
+        // Slower, narrower avoiding/guarding shield above center hole
         {
           type: "bar",
           x: 640,
-          y: 235,
+          y: 225,
           baseX: 640,
-          baseY: 235,
-          w: 190,
-          h: 18,
-          angle: 0,
-          restitution: 0.98,
-          behavior: "intercept",
-          rangeX: 165,
-          speed: 320,
-          flash: 0,
-        },
-        // Bottom patrol shield
-        {
-          type: "bar",
-          x: 640,
-          y: 485,
-          baseX: 640,
-          baseY: 485,
-          w: 160,
+          baseY: 225,
+          w: 155,
           h: 16,
           angle: 0,
-          restitution: 0.95,
-          behavior: "patrol",
-          ampX: 170,
-          ampY: 0,
-          freq: 1.4,
-          phase: 0,
+          restitution: 0.96,
+          behavior: "intercept",
+          rangeX: 145,
+          speed: 195,
           flash: 0,
         },
-        { type: "bumper", x: 290, y: 320, r: 28, restitution: 1.18, kick: 120, flash: 0 },
-        { type: "bumper", x: 990, y: 320, r: 28, restitution: 1.18, kick: 120, flash: 0 },
+        // Friendly side bumpers
+        { type: "bumper", x: 310, y: 345, r: 26, restitution: 1.15, kick: 95, flash: 0 },
+        { type: "bumper", x: 970, y: 345, r: 26, restitution: 1.15, kick: 95, flash: 0 },
       ],
+      pickups: makePickups([
+        { x: 425, y: 240 },
+        { x: 855, y: 240 },
+        { x: 640, y: 510, powerKind: "MEGA_VORTEX" },
+      ]),
     }),
   },
   {
     id: 3,
-    name: "Orbiting Shields",
-    hint: "Two curved shields orbit the center hole. Pinch & bounce through the rotating gaps!",
-    goalsRequired: 4,
-    dropOffsetRange: 180,
+    name: "Orbiting Gate",
+    hint: "Two gentle shields orbit the center hole with wide openings. Time your bounce through the gap!",
+    goalsRequired: 3,
+    dropOffsetRange: 155,
     build: () => ({
-      hole: { x: 640, y: 360, r: 43 },
+      hole: { x: 640, y: 360, r: 53 },
       spawner: { x: 640, y: 54 },
       obstacles: [
         {
           type: "arc",
           cx: 640,
           cy: 360,
-          r: 112,
-          thickness: 16,
+          r: 122,
+          thickness: 15,
           angle: 0,
-          span: Math.PI * 0.62,
-          omega: 1.35,
-          restitution: 0.96,
+          span: Math.PI * 0.42,
+          omega: 0.85,
+          restitution: 0.95,
           flash: 0,
         },
         {
           type: "arc",
           cx: 640,
           cy: 360,
-          r: 112,
-          thickness: 16,
+          r: 122,
+          thickness: 15,
           angle: Math.PI,
-          span: Math.PI * 0.62,
-          omega: 1.35,
-          restitution: 0.96,
+          span: Math.PI * 0.42,
+          omega: 0.85,
+          restitution: 0.95,
           flash: 0,
         },
-        // Side angled deflectors
-        { type: "bar", x: 255, y: 245, w: 150, h: 16, angle: 0.45, restitution: 0.95, flash: 0 },
-        { type: "bar", x: 1025, y: 245, w: 150, h: 16, angle: -0.45, restitution: 0.95, flash: 0 },
+        { type: "bar", x: 250, y: 265, w: 135, h: 15, angle: 0.42, restitution: 0.95, flash: 0 },
+        { type: "bar", x: 1030, y: 265, w: 135, h: 15, angle: -0.42, restitution: 0.95, flash: 0 },
       ],
+      pickups: makePickups([
+        { x: 380, y: 390 },
+        { x: 900, y: 390 },
+        { x: 640, y: 170, powerKind: "SLOW_TIME" },
+      ]),
     }),
   },
   {
     id: 4,
-    name: "Twin Spinners",
-    hint: "Spinning blades flank the hole while a patrolling deflector guards from above!",
-    goalsRequired: 4,
-    dropOffsetRange: 210,
+    name: "Pinball Boost",
+    hint: "Use the glowing bumpers and slow spinner to ricochet the ball into the center vortex!",
+    goalsRequired: 3,
+    dropOffsetRange: 175,
     build: () => ({
-      hole: { x: 640, y: 360, r: 42 },
+      hole: { x: 640, y: 360, r: 51 },
       spawner: { x: 640, y: 54 },
       obstacles: [
         {
           type: "bar",
           x: 640,
-          y: 210,
+          y: 205,
           baseX: 640,
-          baseY: 210,
-          w: 170,
-          h: 16,
+          baseY: 205,
+          w: 150,
+          h: 15,
           angle: 0,
-          behavior: "intercept",
-          rangeX: 190,
-          speed: 360,
-          restitution: 0.98,
+          behavior: "patrol",
+          ampX: 165,
+          ampY: 0,
+          freq: 1.25,
+          phase: 0,
+          restitution: 0.96,
           flash: 0,
         },
-        // Left & right rotating spinners
-        { type: "spinner", x: 420, y: 360, w: 155, h: 15, angle: 0, omega: 2.1, restitution: 1.0, flash: 0 },
-        { type: "spinner", x: 860, y: 360, w: 155, h: 15, angle: 1.57, omega: -2.1, restitution: 1.0, flash: 0 },
-        { type: "bumper", x: 640, y: 515, r: 28, restitution: 1.22, kick: 150, flash: 0 },
+        { type: "spinner", x: 405, y: 360, w: 130, h: 14, angle: 0, omega: 1.35, restitution: 0.98, flash: 0 },
+        { type: "spinner", x: 875, y: 360, w: 130, h: 14, angle: 1.57, omega: -1.35, restitution: 0.98, flash: 0 },
+        { type: "bumper", x: 640, y: 515, r: 26, restitution: 1.18, kick: 125, flash: 0 },
       ],
+      pickups: makePickups([
+        { x: 270, y: 245 },
+        { x: 1010, y: 245 },
+        { x: 510, y: 485, powerKind: "WIDE_LINE" },
+        { x: 770, y: 485, powerKind: "MEGA_VORTEX" },
+      ]),
     }),
   },
   {
     id: 5,
-    name: "Laser Gauntlet",
-    hint: "Avoid the red hazard bars! Show 2 hands for 2 lines and pinch to steer around the orbiting shield.",
-    goalsRequired: 5,
-    dropOffsetRange: 220,
+    name: "Laser Dodge",
+    hint: "Keep the ball away from the red corner lasers! Use 2 hands for 2 lines to block and steer.",
+    goalsRequired: 4,
+    dropOffsetRange: 185,
     build: () => ({
-      hole: { x: 640, y: 360, r: 41 },
+      hole: { x: 640, y: 360, r: 50 },
       spawner: { x: 640, y: 54 },
       obstacles: [
         {
           type: "arc",
           cx: 640,
           cy: 360,
-          r: 105,
-          thickness: 16,
+          r: 118,
+          thickness: 15,
           angle: -Math.PI * 0.5,
-          span: Math.PI * 0.95,
-          omega: 1.65,
-          restitution: 0.98,
+          span: Math.PI * 0.65,
+          omega: 1.05,
+          restitution: 0.96,
           flash: 0,
         },
         {
@@ -170,57 +190,60 @@ export const LEVELS = [
           y: 190,
           baseX: 640,
           baseY: 190,
-          w: 165,
-          h: 16,
+          w: 150,
+          h: 15,
           angle: 0,
-          behavior: "patrol",
-          ampX: 210,
-          ampY: 0,
-          freq: 1.9,
-          phase: 0,
-          restitution: 0.98,
+          behavior: "intercept",
+          rangeX: 170,
+          speed: 225,
+          restitution: 0.96,
           flash: 0,
         },
-        // Red hazard bars in lower-side corners
-        { type: "bar", x: 215, y: 520, w: 155, h: 16, angle: 0.26, hazard: true, flash: 0 },
-        { type: "bar", x: 1065, y: 520, w: 155, h: 16, angle: -0.26, hazard: true, flash: 0 },
-        { type: "bumper", x: 350, y: 285, r: 24, restitution: 1.2, kick: 130, flash: 0 },
-        { type: "bumper", x: 930, y: 285, r: 24, restitution: 1.2, kick: 130, flash: 0 },
+        // Compact corner laser hazards
+        { type: "bar", x: 160, y: 545, w: 120, h: 14, angle: 0.28, hazard: true, flash: 0 },
+        { type: "bar", x: 1120, y: 545, w: 120, h: 14, angle: -0.28, hazard: true, flash: 0 },
+        { type: "bumper", x: 340, y: 300, r: 24, restitution: 1.15, kick: 100, flash: 0 },
+        { type: "bumper", x: 940, y: 300, r: 24, restitution: 1.15, kick: 100, flash: 0 },
       ],
+      pickups: makePickups([
+        { x: 465, y: 215 },
+        { x: 815, y: 215 },
+        { x: 640, y: 515, powerKind: "SLOW_TIME" },
+      ]),
     }),
   },
   {
     id: 6,
     name: "Endless Vortex",
-    hint: "Endless arcade challenge! Score as many goals as you can against rotating & avoiding obstacles.",
+    hint: "Endless arcade mode! Collect stars & power-ups and build massive streaks.",
     goalsRequired: Infinity,
-    dropOffsetRange: 260,
+    dropOffsetRange: 210,
     build: () => ({
-      hole: { x: 640, y: 360, r: 40 },
+      hole: { x: 640, y: 360, r: 49 },
       spawner: { x: 640, y: 54 },
       obstacles: [
         {
           type: "arc",
           cx: 640,
           cy: 360,
-          r: 108,
-          thickness: 16,
+          r: 118,
+          thickness: 15,
           angle: 0,
-          span: Math.PI * 0.65,
-          omega: 1.85,
-          restitution: 1.0,
+          span: Math.PI * 0.48,
+          omega: 1.15,
+          restitution: 0.98,
           flash: 0,
         },
         {
           type: "arc",
           cx: 640,
           cy: 360,
-          r: 108,
-          thickness: 16,
+          r: 118,
+          thickness: 15,
           angle: Math.PI,
-          span: Math.PI * 0.65,
-          omega: 1.85,
-          restitution: 1.0,
+          span: Math.PI * 0.48,
+          omega: 1.15,
+          restitution: 0.98,
           flash: 0,
         },
         {
@@ -229,53 +252,72 @@ export const LEVELS = [
           y: 195,
           baseX: 640,
           baseY: 195,
-          w: 175,
-          h: 16,
+          w: 155,
+          h: 15,
           angle: 0,
           behavior: "intercept",
-          rangeX: 220,
-          speed: 400,
-          restitution: 1.0,
+          rangeX: 185,
+          speed: 240,
+          restitution: 0.98,
           flash: 0,
         },
-        { type: "spinner", x: 340, y: 360, w: 135, h: 14, angle: 0, omega: 2.4, restitution: 1.0, flash: 0 },
-        { type: "spinner", x: 940, y: 360, w: 135, h: 14, angle: 1.2, omega: -2.4, restitution: 1.0, flash: 0 },
-        { type: "bumper", x: 640, y: 530, r: 26, restitution: 1.22, kick: 145, flash: 0 },
+        { type: "spinner", x: 350, y: 365, w: 125, h: 14, angle: 0, omega: 1.5, restitution: 0.98, flash: 0 },
+        { type: "spinner", x: 930, y: 365, w: 125, h: 14, angle: 1.2, omega: -1.5, restitution: 0.98, flash: 0 },
+        { type: "bumper", x: 640, y: 525, r: 26, restitution: 1.18, kick: 125, flash: 0 },
       ],
+      pickups: makePickups([
+        { x: 465, y: 240 },
+        { x: 815, y: 240 },
+        { x: 255, y: 455, powerKind: "WIDE_LINE" },
+        { x: 1025, y: 455, powerKind: "MEGA_VORTEX" },
+      ]),
     }),
   },
 ];
 
-export function updateLevelObstacles(levelState, elapsed, dt, ball) {
+export function updateLevelObstacles(levelState, elapsed, dt, ball, timeScale = 1.0) {
+  const scaledDt = dt * timeScale;
+
+  // Float & respawn collectible stars/power-ups
+  for (const item of levelState.pickups || []) {
+    if (!item.active) {
+      item.respawnTimer -= dt;
+      if (item.respawnTimer <= 0) {
+        item.active = true;
+      }
+    } else {
+      item.y = item.baseY + Math.sin(elapsed * 2.6 + item.phase) * 7;
+    }
+  }
+
   for (const obs of levelState.obstacles) {
     if (obs.flash > 0) {
       obs.flash = Math.max(0, obs.flash - dt * 4.5);
     }
 
     if (obs.omega) {
-      obs.angle = (obs.angle || 0) + obs.omega * dt;
+      obs.angle = (obs.angle || 0) + obs.omega * scaledDt;
     }
 
     if (obs.behavior === "patrol") {
       const prevX = obs.x;
       const prevY = obs.y;
-      const t = elapsed * (obs.freq || 1.5) + (obs.phase || 0);
+      const t = elapsed * (obs.freq || 1.3) + (obs.phase || 0);
       obs.x = obs.baseX + Math.sin(t) * (obs.ampX || 0);
       obs.y = obs.baseY + Math.cos(t) * (obs.ampY || 0);
-      obs.vx = dt > 0 ? (obs.x - prevX) / dt : 0;
-      obs.vy = dt > 0 ? (obs.y - prevY) / dt : 0;
+      obs.vx = scaledDt > 0 ? (obs.x - prevX) / dt : 0;
+      obs.vy = scaledDt > 0 ? (obs.y - prevY) / dt : 0;
     } else if (obs.behavior === "intercept") {
-      // Actively moves horizontally to stay between the ball and the center hole!
       const prevX = obs.x;
       const targetX = ball && ball.alive
         ? Math.max(
             obs.baseX - obs.rangeX,
             Math.min(obs.baseX + obs.rangeX, ball.x)
           )
-        : obs.baseX + Math.sin(elapsed * 1.4) * (obs.rangeX * 0.6);
+        : obs.baseX + Math.sin(elapsed * 1.2) * (obs.rangeX * 0.6);
 
       const diff = targetX - obs.x;
-      const maxStep = (obs.speed || 300) * dt;
+      const maxStep = (obs.speed || 200) * scaledDt;
       if (Math.abs(diff) <= maxStep) {
         obs.x = targetX;
       } else {
