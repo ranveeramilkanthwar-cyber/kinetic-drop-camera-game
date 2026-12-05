@@ -1,6 +1,5 @@
-// Multi-person real-time full Arm + Hand + Finger camera tracker
-// using MediaPipe PoseLandmarker (up to 4 people) + HandLandmarker (up to 6 hands),
-// plus Mouse/Touch fallback paddle for practice & testing.
+// High-speed real-time multi-person Arm + Hand + Finger tracker
+// with One-Euro low-latency filtering and Duo/Group capacity modes.
 
 const TASKS_VISION_URL =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
@@ -30,6 +29,8 @@ const HAND_FINGER_CHAINS = [
   [1, 5],              // Thumb-index web
 ];
 
+const PALM_POLY_IDS = [0, 1, 5, 9, 13, 17];
+
 const PLAYER_COLORS = [
   "#38f2ff", // Cyan
   "#3df59e", // Emerald
@@ -39,28 +40,38 @@ const PLAYER_COLORS = [
   "#ff9f1c", // Amber
 ];
 
+function lowPassAlpha(cutoff, dt) {
+  const tau = 1.0 / (2 * Math.PI * cutoff);
+  return 1.0 / (1.0 + tau / Math.max(dt, 1 / 240));
+}
+
 export class MotionTracker {
   constructor() {
     this.mode = "camera"; // "camera" | "mouse"
     this.trackingMode = "both"; // "both" | "hands" | "arms"
     this.responsiveness = "realtime"; // "realtime" | "balanced" | "smooth"
+    this.capacityMode = "duo"; // "duo" (2 poses, 4 hands - fastest) | "group" (4 poses, 6 hands)
     this.mirror = true;
     this.lineRadius = 11;
     this.superBounce = false;
 
     this.video = null;
     this.stream = null;
+    this.vision = null;
+    this.HandLandmarkerCls = null;
+    this.PoseLandmarkerCls = null;
     this.handLandmarker = null;
     this.poseLandmarker = null;
     this.ready = false;
     this.lastVideoTime = -1;
+    this.lastInferenceMs = 0;
 
-    // Persistent smoothed landmarks & swept segment history
     this.smoothedPoints = new Map();
     this.poseSlotCentroids = new Map();
     this.handSlotCentroids = new Map();
     this.segments = [];
     this.joints = [];
+    this.palmPolys = [];
     this.gestures = [];
     this.primaryGestureLabel = "Show Arms & Hands";
 
@@ -76,6 +87,56 @@ export class MotionTracker {
       downLeft: false,
       active: false,
     };
+  }
+
+  async _createModels() {
+    const numHands = this.capacityMode === "group" ? 6 : 4;
+    const numPoses = this.capacityMode === "group" ? 4 : 2;
+
+    const createHand = async (delegate) =>
+      this.HandLandmarkerCls.createFromOptions(this.vision, {
+        baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
+        runningMode: "VIDEO",
+        numHands,
+        minHandDetectionConfidence: 0.38,
+        minHandPresenceConfidence: 0.38,
+        minTrackingConfidence: 0.35,
+      });
+
+    const createPose = async (delegate) =>
+      this.PoseLandmarkerCls.createFromOptions(this.vision, {
+        baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate },
+        runningMode: "VIDEO",
+        numPoses,
+        minPoseDetectionConfidence: 0.42,
+        minPosePresenceConfidence: 0.42,
+        minTrackingConfidence: 0.38,
+      });
+
+    try {
+      [this.handLandmarker, this.poseLandmarker] = await Promise.all([
+        createHand("GPU"),
+        createPose("GPU"),
+      ]);
+    } catch {
+      [this.handLandmarker, this.poseLandmarker] = await Promise.all([
+        createHand("CPU"),
+        createPose("CPU"),
+      ]);
+    }
+  }
+
+  async setCapacityMode(mode) {
+    if (this.capacityMode === mode) return;
+    this.capacityMode = mode;
+    if (this.vision && this.HandLandmarkerCls && this.PoseLandmarkerCls) {
+      this.handLandmarker?.close?.();
+      this.poseLandmarker?.close?.();
+      this.handLandmarker = null;
+      this.poseLandmarker = null;
+      await this._createModels();
+      this._clearTrackingState();
+    }
   }
 
   async initCamera(videoEl, onStatus) {
@@ -103,43 +164,16 @@ export class MotionTracker {
     });
     await this.video.play();
 
-    if (!this.handLandmarker || !this.poseLandmarker) {
-      onStatus?.("Loading multi-person arm, hand & finger models…");
+    if (!this.vision) {
+      onStatus?.("Loading fast real-time vision models…");
       const visionModule = await import(TASKS_VISION_URL);
-      const { FilesetResolver, HandLandmarker, PoseLandmarker } = visionModule;
-      const vision = await FilesetResolver.forVisionTasks(WASM_BASE_URL);
+      this.HandLandmarkerCls = visionModule.HandLandmarker;
+      this.PoseLandmarkerCls = visionModule.PoseLandmarker;
+      this.vision = await visionModule.FilesetResolver.forVisionTasks(WASM_BASE_URL);
+    }
 
-      const createHand = async (delegate) =>
-        HandLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
-          runningMode: "VIDEO",
-          numHands: 6,
-          minHandDetectionConfidence: 0.35,
-          minHandPresenceConfidence: 0.35,
-          minTrackingConfidence: 0.3,
-        });
-
-      const createPose = async (delegate) =>
-        PoseLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate },
-          runningMode: "VIDEO",
-          numPoses: 4,
-          minPoseDetectionConfidence: 0.4,
-          minPosePresenceConfidence: 0.4,
-          minTrackingConfidence: 0.35,
-        });
-
-      try {
-        [this.handLandmarker, this.poseLandmarker] = await Promise.all([
-          createHand("GPU"),
-          createPose("GPU"),
-        ]);
-      } catch {
-        [this.handLandmarker, this.poseLandmarker] = await Promise.all([
-          createHand("CPU"),
-          createPose("CPU"),
-        ]);
-      }
+    if (!this.handLandmarker || !this.poseLandmarker) {
+      await this._createModels();
     }
 
     this.ready = true;
@@ -154,6 +188,7 @@ export class MotionTracker {
     this.handSlotCentroids.clear();
     this.segments = [];
     this.joints = [];
+    this.palmPolys = [];
     this.gestures = [];
   }
 
@@ -236,18 +271,15 @@ export class MotionTracker {
     };
   }
 
-  // Matches newly detected entities (poses or hands) to persistent slot IDs
-  // so multiple people don't swap colors or landmark history across frames.
   _matchToSlots(centroids, slotMap, maxSlots, now) {
     for (const [id, entry] of slotMap.entries()) {
-      if (now - entry.lastSeen > 500) slotMap.delete(id);
+      if (now - entry.lastSeen > 450) slotMap.delete(id);
     }
 
     const usedSlots = new Set();
     const assigned = new Array(centroids.length).fill(-1);
-
-    // Greedy nearest matching to active slots
     const pairs = [];
+
     for (let i = 0; i < centroids.length; i++) {
       for (const [slotId, entry] of slotMap.entries()) {
         const d = Math.hypot(centroids[i].x - entry.x, centroids[i].y - entry.y);
@@ -262,7 +294,6 @@ export class MotionTracker {
       usedSlots.add(p.slotId);
     }
 
-    // Assign fresh slot IDs to unmatched detections
     for (let i = 0; i < centroids.length; i++) {
       if (assigned[i] !== -1) continue;
       for (let s = 0; s < maxSlots; s++) {
@@ -286,14 +317,17 @@ export class MotionTracker {
     return assigned;
   }
 
+  // One-Euro Filter: silky-steady when hands are still, zero-lag during fast swipes
   _trackLandmark(key, rawX, rawY, now) {
     const prev = this.smoothedPoints.get(key);
-    if (!prev || now - prev.lastSeen > 220) {
+    if (!prev || now - prev.lastSeen > 200) {
       const entry = {
         x: rawX,
         y: rawY,
         prevX: rawX,
         prevY: rawY,
+        dxHat: 0,
+        dyHat: 0,
         vx: 0,
         vy: 0,
         lastSeen: now,
@@ -302,33 +336,39 @@ export class MotionTracker {
       return entry;
     }
 
-    const dx = rawX - prev.x;
-    const dy = rawY - prev.y;
-    const dist = Math.hypot(dx, dy);
+    const frameDt = Math.max(1 / 120, Math.min(0.08, (now - prev.lastSeen) / 1000));
+    const rawDx = (rawX - prev.x) / frameDt;
+    const rawDy = (rawY - prev.y) / frameDt;
 
-    let alpha = 1.0;
-    if (this.responsiveness === "realtime") {
-      alpha = dist < 2.2 ? 0.68 : 1.0;
-    } else if (this.responsiveness === "balanced") {
-      alpha = Math.min(0.96, Math.max(0.55, dist / 12));
-    } else {
-      alpha = Math.min(0.86, Math.max(0.35, dist / 22));
-    }
+    const dAlpha = lowPassAlpha(2.0, frameDt);
+    const dxHat = prev.dxHat + (rawDx - prev.dxHat) * dAlpha;
+    const dyHat = prev.dyHat + (rawDy - prev.dyHat) * dAlpha;
 
-    const nx = prev.x + dx * alpha;
-    const ny = prev.y + dy * alpha;
-    const frameDt = Math.max(1 / 120, Math.min(0.1, (now - prev.lastSeen) / 1000));
+    const speed = Math.hypot(dxHat, dyHat);
+    const preset =
+      this.responsiveness === "realtime"
+        ? { minCut: 2.8, beta: 0.065 }
+        : this.responsiveness === "balanced"
+        ? { minCut: 1.8, beta: 0.04 }
+        : { minCut: 1.0, beta: 0.02 };
 
-    // Avoid sweeping across huge teleport jumps if tracking re-acquired
+    const cutoff = preset.minCut + preset.beta * speed;
+    const alpha = lowPassAlpha(cutoff, frameDt);
+
+    const nx = prev.x + (rawX - prev.x) * alpha;
+    const ny = prev.y + (rawY - prev.y) * alpha;
+
     const jumpDist = Math.hypot(nx - prev.x, ny - prev.y);
-    prev.prevX = jumpDist > 150 ? nx : prev.x;
-    prev.prevY = jumpDist > 150 ? ny : prev.y;
+    prev.prevX = jumpDist > 140 ? nx : prev.x;
+    prev.prevY = jumpDist > 140 ? ny : prev.y;
 
     const instVx = (nx - prev.x) / frameDt;
     const instVy = (ny - prev.y) / frameDt;
-    const maxVel = 2400;
-    prev.vx = Math.max(-maxVel, Math.min(maxVel, prev.vx * 0.22 + instVx * 0.78));
-    prev.vy = Math.max(-maxVel, Math.min(maxVel, prev.vy * 0.22 + instVy * 0.78));
+    const maxVel = 1450;
+    prev.vx = Math.max(-maxVel, Math.min(maxVel, prev.vx * 0.25 + instVx * 0.75));
+    prev.vy = Math.max(-maxVel, Math.min(maxVel, prev.vy * 0.25 + instVy * 0.75));
+    prev.dxHat = dxHat;
+    prev.dyHat = dyHat;
     prev.x = nx;
     prev.y = ny;
     prev.lastSeen = now;
@@ -353,17 +393,18 @@ export class MotionTracker {
     if (!this.ready || !this.video || this.video.readyState < 2) {
       this.segments = [];
       this.joints = [];
+      this.palmPolys = [];
       return;
     }
 
     const now = performance.now();
     if (this.video.currentTime === this.lastVideoTime) {
-      // Between webcam frames, keep segments steady with zero phantom sweep
       this._freezePrevPositions();
       return;
     }
     this.lastVideoTime = this.video.currentTime;
 
+    const t0 = performance.now();
     const drawRect = this.getVideoDrawRect(stageW, stageH);
     const mapPoint = (lm) => {
       const nx = this.mirror ? 1 - lm.x : lm.x;
@@ -375,12 +416,15 @@ export class MotionTracker {
 
     const newSegments = [];
     const newJoints = [];
-    const bounceMult = this.superBounce ? 1.24 : 1.0;
+    const newPalmPolys = [];
+    const bounceMult = this.superBounce ? 1.22 : 1.0;
+    const maxPoses = this.capacityMode === "group" ? 4 : 2;
+    const maxHands = this.capacityMode === "group" ? 6 : 4;
 
     let peopleCount = 0;
     let handCount = 0;
 
-    // 1) Multi-Person Full Arms via PoseLandmarker (up to 4 people)
+    // 1) Arms via PoseLandmarker
     if (
       (this.trackingMode === "both" || this.trackingMode === "arms") &&
       this.poseLandmarker
@@ -395,7 +439,7 @@ export class MotionTracker {
         const ref = ls && rs ? { x: (ls.x + rs.x) * 0.5, y: (ls.y + rs.y) * 0.5 } : pose[0];
         return mapPoint(ref || { x: 0.5, y: 0.5 });
       });
-      const poseSlots = this._matchToSlots(poseCentroids, this.poseSlotCentroids, 4, now);
+      const poseSlots = this._matchToSlots(poseCentroids, this.poseSlotCentroids, maxPoses, now);
 
       poses.forEach((pose, idx) => {
         const slotId = poseSlots[idx];
@@ -420,6 +464,7 @@ export class MotionTracker {
             const b = posePts[chain[i + 1]];
             if (!a || !b) continue;
             newSegments.push({
+              groupId: `pose_${slotId}`,
               x1: a.x,
               y1: a.y,
               x2: b.x,
@@ -433,7 +478,7 @@ export class MotionTracker {
               vx2: b.vx,
               vy2: b.vy,
               radius: this.lineRadius + 2,
-              restitution: 0.96 * bounceMult,
+              restitution: 0.94 * bounceMult,
               kind: "arm",
               color,
             });
@@ -442,7 +487,7 @@ export class MotionTracker {
       });
     }
 
-    // 2) Multi-Person Hands & Fingers via HandLandmarker (up to 6 hands)
+    // 2) Hands & Fingers via HandLandmarker
     if (
       (this.trackingMode === "both" || this.trackingMode === "hands") &&
       this.handLandmarker
@@ -452,11 +497,10 @@ export class MotionTracker {
       handCount = hands.length;
 
       const handCentroids = hands.map((lms) => mapPoint(lms[9] || lms[0]));
-      const handSlots = this._matchToSlots(handCentroids, this.handSlotCentroids, 6, now);
+      const handSlots = this._matchToSlots(handCentroids, this.handSlotCentroids, maxHands, now);
 
       hands.forEach((landmarks, idx) => {
         const slotId = handSlots[idx];
-        // Match color to nearest person pose if available, otherwise slot color
         let color = PLAYER_COLORS[slotId % PLAYER_COLORS.length];
         if (this.poseSlotCentroids.size > 0) {
           let bestD = Infinity;
@@ -474,11 +518,17 @@ export class MotionTracker {
           return this._trackLandmark(`hand_${slotId}_${i}`, mapped.x, mapped.y, now);
         });
 
+        newPalmPolys.push({
+          color,
+          points: PALM_POLY_IDS.map((pid) => ({ x: pts[pid].x, y: pts[pid].y })),
+        });
+
         for (const chain of HAND_FINGER_CHAINS) {
           for (let i = 0; i < chain.length - 1; i++) {
             const a = pts[chain[i]];
             const b = pts[chain[i + 1]];
             newSegments.push({
+              groupId: `hand_${slotId}`,
               x1: a.x,
               y1: a.y,
               x2: b.x,
@@ -491,8 +541,8 @@ export class MotionTracker {
               vy1: a.vy,
               vx2: b.vx,
               vy2: b.vy,
-              radius: Math.max(5, this.lineRadius - 2),
-              restitution: 0.98 * bounceMult,
+              radius: Math.max(6, this.lineRadius - 1),
+              restitution: 0.96 * bounceMult,
               kind: "hand",
               color,
             });
@@ -505,21 +555,22 @@ export class MotionTracker {
             y: pts[jIdx].y,
             kind: "hand",
             color,
-            r: jIdx === 0 ? 6 : 4,
+            r: jIdx === 0 ? 6 : 4.2,
           });
         }
       });
     }
 
-    // Prune stale landmarks
     for (const [key, val] of this.smoothedPoints.entries()) {
-      if (now - val.lastSeen > 650) {
+      if (now - val.lastSeen > 600) {
         this.smoothedPoints.delete(key);
       }
     }
 
+    this.lastInferenceMs = Math.round(performance.now() - t0);
     this.segments = newSegments;
     this.joints = newJoints;
+    this.palmPolys = newPalmPolys;
     this.gestures = [];
 
     if (peopleCount > 0 || handCount > 0) {
@@ -536,12 +587,12 @@ export class MotionTracker {
     const safeDt = Math.max(dt, 1 / 120);
     const rawVx = (this.pointer.x - this.pointer.prevX) / safeDt;
     const rawVy = (this.pointer.y - this.pointer.prevY) / safeDt;
-    this.pointer.vx = Math.max(-1800, Math.min(1800, this.pointer.vx * 0.3 + rawVx * 0.7));
-    this.pointer.vy = Math.max(-1800, Math.min(1800, this.pointer.vy * 0.3 + rawVy * 0.7));
+    this.pointer.vx = Math.max(-1450, Math.min(1450, this.pointer.vx * 0.3 + rawVx * 0.7));
+    this.pointer.vy = Math.max(-1450, Math.min(1450, this.pointer.vy * 0.3 + rawVy * 0.7));
 
     const autoTilt = Math.max(-0.35, Math.min(0.35, this.pointer.vx * 0.00025));
     const angle = this.pointer.angle + autoTilt;
-    const halfLen = 105;
+    const halfLen = 110;
     const dx = Math.cos(angle) * halfLen;
     const dy = Math.sin(angle) * halfLen;
 
@@ -553,10 +604,11 @@ export class MotionTracker {
     this.pointer.prevX = this.pointer.x;
     this.pointer.prevY = this.pointer.y;
 
-    const bounceMult = this.superBounce ? 1.24 : 1.0;
+    const bounceMult = this.superBounce ? 1.22 : 1.0;
 
     this.segments = [
       {
+        groupId: "mouse_0",
         x1: px - dx,
         y1: py - dy,
         x2: px + dx,
@@ -579,6 +631,7 @@ export class MotionTracker {
       { x: px - dx, y: py - dy, kind: "hand", color: "#38f2ff", r: 6 },
       { x: px + dx, y: py + dy, kind: "hand", color: "#38f2ff", r: 6 },
     ];
+    this.palmPolys = [];
     this.gestures = [];
     this.primaryGestureLabel = "Mouse Line (Scroll to Tilt)";
   }
