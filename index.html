@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kinetic Drop — Finger-Line Camera Game</title>
+  <title>Kinetic Drop — Pinch-Line Camera Arcade</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -33,9 +33,14 @@
           <span class="stat-label">STREAK</span>
           <span id="streakText" class="stat-value">x1</span>
         </div>
+        <div class="stat-card">
+          <span class="stat-label">BEST</span>
+          <span id="bestScoreText" class="stat-value">0</span>
+        </div>
       </div>
 
       <div class="hud-actions">
+        <span id="powerBadge" class="pill pill-power hidden">⚡ BOOST</span>
         <span id="gestureBadge" class="pill pill-muted">Waiting…</span>
         <button id="btnModeToggle" class="btn btn-ghost" title="Switch between Camera and Mouse practice mode">
           📷 Camera
@@ -130,7 +135,7 @@
             </label>
             <label class="setting-row">
               <span>Line Length</span>
-              <input id="rngLineLength" type="range" min="110" max="270" value="185" />
+              <input id="rngLineLength" type="range" min="140" max="300" value="215" />
             </label>
             <label class="setting-row">
               <span>Drop Timer Delay</span>
