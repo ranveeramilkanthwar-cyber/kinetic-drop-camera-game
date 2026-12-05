@@ -26,7 +26,9 @@ class KineticDropGame {
       streakText: document.getElementById("streakText"),
       bestScoreText: document.getElementById("bestScoreText"),
       powerBadge: document.getElementById("powerBadge"),
+      fpsBadge: document.getElementById("fpsBadge"),
       gestureBadge: document.getElementById("gestureBadge"),
+      quickLevels: document.getElementById("quickLevels"),
       levelTitleText: document.getElementById("levelTitleText"),
       levelHintText: document.getElementById("levelHintText"),
       stageToast: document.getElementById("stageToast"),
@@ -44,6 +46,7 @@ class KineticDropGame {
       settingsPanel: document.getElementById("settingsPanel"),
       btnMute: document.getElementById("btnMute"),
       btnPause: document.getElementById("btnPause"),
+      selCapacityMode: document.getElementById("selCapacityMode"),
       selTrackingMode: document.getElementById("selTrackingMode"),
       selResponsiveness: document.getElementById("selResponsiveness"),
       selDropDelay: document.getElementById("selDropDelay"),
@@ -64,6 +67,7 @@ class KineticDropGame {
     this.dropCount = 0;
     this.activePower = null; // { kind, remaining }
     this.elapsed = 0;
+    this.fpsSmoothed = 60;
     this.lastTime = performance.now();
     this.toastTimer = 0;
     this.lastTickSecond = -1;
@@ -122,6 +126,14 @@ class KineticDropGame {
       }
     });
 
+    this.el.selCapacityMode.addEventListener("change", async (e) => {
+      await this.tracker.setCapacityMode(e.target.value);
+      this.showToast(
+        e.target.value === "group"
+          ? "Group Tracking (Up to 4 People)"
+          : "Fast Duo Tracking (1–2 People)"
+      );
+    });
     this.el.selTrackingMode.addEventListener("change", (e) => {
       this.tracker.trackingMode = e.target.value;
     });
@@ -151,6 +163,7 @@ class KineticDropGame {
 
   _renderLevelChips() {
     this.el.levelSelectRow.innerHTML = "";
+    this.el.quickLevels.innerHTML = "";
     LEVELS.forEach((lvl, idx) => {
       const btn = document.createElement("button");
       btn.className = `lvl-chip ${idx === this.levelIndex ? "active" : ""}`;
@@ -160,6 +173,17 @@ class KineticDropGame {
         this._renderLevelChips();
       });
       this.el.levelSelectRow.appendChild(btn);
+
+      const qBtn = document.createElement("button");
+      qBtn.className = `q-lvl-btn ${idx === this.levelIndex ? "active" : ""}`;
+      qBtn.textContent = `L${lvl.id}`;
+      qBtn.title = lvl.name;
+      qBtn.addEventListener("click", () => {
+        this.loadLevel(idx);
+        this._renderLevelChips();
+        this.showToast(`Level ${lvl.id}: ${lvl.name}`, 1.4);
+      });
+      this.el.quickLevels.appendChild(qBtn);
     });
   }
 
@@ -174,6 +198,11 @@ class KineticDropGame {
     this.el.levelBadge.textContent = `LVL ${lvl.id}`;
     this.el.levelTitleText.textContent = `Level ${lvl.id}: ${lvl.name}`;
     this.el.levelHintText.textContent = lvl.hint;
+    if (this.el.quickLevels) {
+      Array.from(this.el.quickLevels.children).forEach((btn, i) => {
+        btn.classList.toggle("active", i === this.levelIndex);
+      });
+    }
     this._updateHUD();
   }
 
@@ -298,6 +327,10 @@ class KineticDropGame {
     this.el.streakText.textContent = `x${this.streak}`;
     this.el.bestScoreText.textContent = String(this.bestScore);
     this.el.gestureBadge.textContent = this.tracker.primaryGestureLabel;
+    this.el.fpsBadge.textContent =
+      this.tracker.mode === "camera" && this.tracker.lastInferenceMs > 0
+        ? `${Math.round(this.fpsSmoothed)} FPS • ${this.tracker.lastInferenceMs}ms`
+        : `${Math.round(this.fpsSmoothed)} FPS`;
 
     if (this.activePower) {
       const names = {
@@ -315,8 +348,10 @@ class KineticDropGame {
   }
 
   _loop(now) {
-    const dt = Math.min(0.033, Math.max(0.001, (now - this.lastTime) / 1000));
+    const rawDt = Math.max(0.001, (now - this.lastTime) / 1000);
+    const dt = Math.min(0.033, rawDt);
     this.lastTime = now;
+    this.fpsSmoothed = this.fpsSmoothed * 0.9 + Math.min(120, 1 / rawDt) * 0.1;
 
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -429,6 +464,8 @@ class KineticDropGame {
       dropState: this.dropState,
       elapsed: this.elapsed,
       activePower: this.activePower,
+      goals: this.goals,
+      goalsRequired: LEVELS[this.levelIndex].goalsRequired,
     });
 
     requestAnimationFrame((t) => this._loop(t));
